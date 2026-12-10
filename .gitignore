@@ -11,3 +11,5 @@ node_modules
 .qodo
 /test-results
 /playwright-report
+
+/film-out

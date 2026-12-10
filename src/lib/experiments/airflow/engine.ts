@@ -1,5 +1,7 @@
 import type { EngineLoader } from '$lib/experiments/engine/experience.svelte';
 import type { LoadHooks } from './load';
+import type { FilmOptions } from './scene/airflowScene';
+import type { Quality } from './scene/look/quality';
 
 /** Of the fetch stage of the loading screen, the share that is the code (three.js, the scene and the solver); the rest is the CC0 assets. */
 const CODE_SHARE = 0.3;
@@ -9,11 +11,13 @@ const CODE_SHARE = 0.3;
  * at once. The code is dynamic imports that nothing else on the page imports, so three.js and the solver are not part of the page's
  * initial JavaScript. If the assets cannot be had, the world is drawn with its procedural stand-ins rather than not at all.
  *
+ * The offline render mode (`film/`) loads the same world, built on the shot's grid and drawn at the quality it asks for (`film`).
+ *
  * `hooks` hears how the fetch goes, file by file, and is handed to the host, which reports the rest of the load (the shaders and the
  * warm-up) and when the world is on screen.
  */
 export const engineLoader =
-	(hooks?: LoadHooks): EngineLoader =>
+	(hooks?: LoadHooks, film?: FilmOptions & { quality: Quality }): EngineLoader =>
 	async () => {
 		// The load is timed in performance marks (`airflow:*`), so the time to the first frame can be taken apart in a profile or a test.
 		performance.mark('airflow:engine');
@@ -43,6 +47,7 @@ export const engineLoader =
 		try {
 			const [[{ AirflowStage }, { createAirflowScene }], loaded] = await Promise.all([modules, assets]);
 			hooks?.report('fetch', 1);
+			if (film) return () => new AirflowStage((host, params, readout) => createAirflowScene(host, params as never, readout as never, film), loaded, hooks, { quality: film.quality });
 			return () => new AirflowStage(createAirflowScene, loaded, hooks);
 		} catch (error) {
 			hooks?.failed();
