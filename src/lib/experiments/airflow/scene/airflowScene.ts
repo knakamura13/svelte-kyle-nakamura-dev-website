@@ -45,6 +45,8 @@ const FLOOR_SYMBOLS = 0.02;
 export interface AirflowSceneParams extends SessionParams, SelectionParams {
 	/** A device the HUD is carrying, which a click puts down instead of choosing what is under it. */
 	carry: object | null;
+	/** Whether the chosen thing's context menu is open, hanging beside it in the world. */
+	menu: boolean;
 	plans: readonly HomePlan[];
 	models: readonly DeviceModel[];
 	/** Pins a probe at a point of the slice. Returns its id, or null when the home already holds the most it allows. */
@@ -179,7 +181,9 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 			// A double click flies to the floor of the Home under the pointer.
 			floorAt: (ndc) => pointOnPlane(camera, ndc, 0, house.plan),
 			// On a phone the Home is framed in the screen the HUD leaves it.
-			frame: () => params.bridge.frame ?? null
+			frame: () => params.bridge.frame ?? null,
+			// A context menu hangs beside its thing in the world, so the camera holds still under it.
+			edgePan: () => !params.menu
 		},
 		house.home.bounds
 	);

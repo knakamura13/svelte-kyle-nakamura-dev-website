@@ -182,3 +182,46 @@ test.describe('a left drag on empty floor (#109)', () => {
 		expect(now.left - was.left, 'the fan moved right with the pointer').toBeGreaterThan(20);
 	});
 });
+
+test.describe('a mouse resting at the edge of the world (#110)', () => {
+	/** Rests the mouse at a point for a while, then says whether the camera's focus moved. */
+	async function rest(page: Page, at: { x: number; y: number }) {
+		await page.mouse.move(at.x, at.y, { steps: 4 });
+		const before = await focus(page);
+		await page.waitForTimeout(700);
+		return (await focus(page)) !== before;
+	}
+
+	test('pans the camera at the world’s edge, and never over the HUD’s bars at the window’s edge', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await open(page);
+		await expect(view(page)).not.toHaveAttribute('data-opening', 'playing', { timeout: 30_000 });
+		const onCanvas = (at: { x: number; y: number }) => page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', at);
+		// The HUD's bars float 16 px in from the window's edge and reach into the 28 px band: resting on them pans nothing.
+		const bar = (await page.locator('.hud-top button').first().boundingBox())!;
+		const clock = (await page.locator('.hud-bottom button').first().boundingBox())!;
+		for (const [name, at] of [
+			['the top bar', { x: bar.x + bar.width / 2, y: 20 }],
+			['the bottom bar', { x: clock.x + clock.width / 2, y: 880 }]
+		] as const) {
+			expect(await onCanvas(at), `${name} is over the world`).toBe(false);
+			expect(await rest(page, at), name).toBe(false);
+		}
+		// Between the top bar and the weather the world reaches the window's top edge, and resting there pans.
+		expect(await onCanvas({ x: 780, y: 3 })).toBe(true);
+		expect(await rest(page, { x: 780, y: 3 }), 'the world’s top edge').toBe(true);
+		expect(await rest(page, { x: 720, y: 450 }), 'the middle of the world').toBe(false);
+		expect(await rest(page, { x: 3, y: 500 }), 'the world’s left edge').toBe(true);
+		// A button held at the edge is a press, not a rest.
+		await page.mouse.down({ button: 'right' });
+		const held = await focus(page);
+		await page.waitForTimeout(600);
+		expect(await focus(page), 'a held button').toBe(held);
+		await page.mouse.up({ button: 'right' });
+	});
+
+	test('does nothing for reduced motion', async ({ page }) => {
+		await open(page);
+		expect(await rest(page, { x: 780, y: 3 })).toBe(false);
+	});
+});

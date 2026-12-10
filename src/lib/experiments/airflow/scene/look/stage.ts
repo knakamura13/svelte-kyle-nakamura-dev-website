@@ -555,6 +555,7 @@ export class AirflowStage implements StageHost {
 			// The press itself focuses the world (its mousedown focuses the nearest focusable thing, the view), so the keys reach the camera
 			// after a click. Focusing it from here instead would count as a script's focus, which Chrome rings as if it came from the keyboard:
 			// a blue frame round the whole window after every first click.
+			edge(null);
 			const ndc = this.ndc(event, canvas);
 			const mouse = event.pointerType === 'mouse';
 			if (event.pointerType === 'touch') fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -607,7 +608,20 @@ export class AirflowStage implements StageHost {
 			this.invalidate();
 		});
 
+		/**
+		 * A mouse resting near the world's edge pans the camera (`SimsCamera.setEdge`); a button held, a finger or leaving the world stops it.
+		 * The opening's drift has the camera until it ends or the visitor takes it.
+		 */
+		const edge = (event: PointerEvent | null) => {
+			let at: { x: number; y: number } | null = null;
+			if (event && event.pointerType === 'mouse' && !event.buttons && !slot.opening) {
+				const box = canvas.getBoundingClientRect();
+				at = { x: event.clientX - box.left, y: event.clientY - box.top };
+			}
+			if (controls.setEdge(at)) this.invalidate();
+		};
 		on(canvas, 'pointermove', (event) => {
+			edge(event);
 			const ndc = this.ndc(event, canvas);
 			if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (!pinched.has(event.pointerId)) world.input.pointer('move', event, ndc);
@@ -651,6 +665,7 @@ export class AirflowStage implements StageHost {
 		on(canvas, 'pointercancel', end);
 
 		on(canvas, 'pointerleave', (event) => {
+			edge(null);
 			if (slot.claimed !== null) return;
 			world.input.pointer('leave', event, this.ndc(event, canvas));
 			this.invalidate();
@@ -688,8 +703,15 @@ export class AirflowStage implements StageHost {
 		const letGo = () => {
 			controls.releaseKeys();
 			controls.release();
+			edge(null);
 		};
 		on(window, 'blur', letGo);
+		// A hidden tab draws nothing, and the pointer may be anywhere when it comes back.
+		const hide = () => {
+			if (document.hidden) edge(null);
+		};
+		document.addEventListener('visibilitychange', hide);
+		slot.undo.push(() => document.removeEventListener('visibilitychange', hide));
 		on(view, 'blur', () => controls.releaseKeys());
 	}
 }
