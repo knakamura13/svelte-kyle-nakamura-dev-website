@@ -27,7 +27,7 @@ import type { DepthUniforms } from './depth';
  */
 
 /** The march's size against the canvas, in CSS pixels. */
-const MARCH_SCALE = 0.5;
+export const MARCH_SCALE = 0.5;
 
 const COMPOSITE_VERTEX = /* glsl */ `
 void main() {
@@ -83,6 +83,7 @@ export class MarchTarget {
 	private target: WebGLRenderTarget | null = null;
 	private readonly clear = new Color();
 	private readonly buffer = new Vector2();
+	private scale = MARCH_SCALE;
 	private type: typeof HalfFloatType | typeof FloatType | typeof UnsignedByteType = HalfFloatType;
 
 	constructor(depth: DepthUniforms) {
@@ -110,6 +111,11 @@ export class MarchTarget {
 		this.composite.visible = false;
 	}
 
+	/** The march's size against the canvas, in CSS pixels: half unless a quality asks for more (the offline render mode marches at full size). */
+	setScale(scale: number) {
+		this.scale = scale;
+	}
+
 	/** A GPU that cannot draw into half floats draws the march in bytes, which bands a little in thin smoke. */
 	setPrecision(halfFloats: boolean) {
 		const type = halfFloats ? HalfFloatType : UnsignedByteType;
@@ -126,7 +132,7 @@ export class MarchTarget {
 			return false;
 		}
 		renderer.getDrawingBufferSize(this.buffer);
-		const scale = MARCH_SCALE / Math.max(1, renderer.getPixelRatio());
+		const scale = this.scale / Math.max(1, renderer.getPixelRatio());
 		const width = Math.max(1, Math.round(this.buffer.x * scale));
 		const height = Math.max(1, Math.round(this.buffer.y * scale));
 		if (!this.target || this.target.width !== width || this.target.height !== height) {

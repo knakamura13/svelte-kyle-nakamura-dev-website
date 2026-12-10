@@ -3,7 +3,7 @@ import type { HomePlan } from '../homes/types';
 import { emissionRate } from '../emission';
 import type { AirflowReadout, HoverReading, ProbeReading, RoomReading } from '../readouts';
 import { BackendUnavailable, type BackendFailure, type FlowBackend, type Snapshot } from '../solver/backend';
-import { POINT_FIELDS, type MassBalance, type Slice } from '../solver/types';
+import { POINT_FIELDS, type Diagnostics, type MassBalance, type Slice } from '../solver/types';
 import type { Volume } from '../solver/volume';
 import type { Clock, Pin, Setup, View } from '../state';
 import { WARMUP_STEP, measureSteps, type Measured } from './calibrate';
@@ -577,6 +577,45 @@ export class SimulationSession {
 		this.tune(world, wanted, dtReal);
 		// A paused simulation still wants frames while its picture is catching up.
 		return !paused || (this.pending && this.awaited) || this.building !== null;
+	}
+
+	/**
+	 * Offline (`film/`): steps the running world by `steps` steps of exactly `dt` simulated seconds each, and, if `volume` is set, reads
+	 * the whole box once at the end, into `latest.volume`. Nothing here reads the wall clock or the page's frame rate: the clock is not
+	 * consulted, the steps are the caller's, and each is waited for before the next, so the solver sees the same sequence of steps and
+	 * (on the GPU) the same fresh reading of the fastest air for each one, however long the machine takes. A live page steps by
+	 * `update` instead. Resolves to the diagnostics of the last read, and rejects if the air ran away.
+	 */
+	async stepOffline(steps: number, dt: number, { volume = false }: { volume?: boolean } = {}): Promise<Diagnostics> {
+		const world = this.world;
+		if (!world) throw new Error('There is no world to step yet.');
+		const signature = JSON.stringify(this.params.setup);
+		if (signature !== this.appliedSignature && world.canApply(this.params.setup)) {
+			world.apply(JSON.parse(signature) as Setup, this.simTime);
+			this.appliedSignature = signature;
+		}
+		this.syncEmission(world);
+		const { backend } = world;
+		let last: Diagnostics | null = null;
+		for (let n = 0; n < steps; n++) {
+			world.beforeStep(this.simTime);
+			backend.step(dt);
+			this.simTime += dt;
+			const final = n === steps - 1;
+			let shot = await backend.snapshot({ volume: final && volume });
+			// A backend still reading the last volume back leaves this one out; asked again once it is back.
+			while (final && volume && !shot.volume) shot = await backend.snapshot({ volume: true });
+			last = shot.diagnostics;
+			const runaway = runawayOf(last);
+			if (runaway) {
+				this.halt(world, runaway);
+				throw new Error(`The air ran away (${runaway.kind}) at ${this.simTime.toFixed(2)} s.`);
+			}
+			if (final && shot.volume) this.latest = { ...this.latest, volume: shot.volume, volumeAt: this.simTime, version: this.latest.version + 1 };
+		}
+		if (!last) throw new Error('A step needs at least one step.');
+		this.options.readout.physics = { ...this.options.readout.physics, time: this.simTime, maxSpeed: last.maxSpeed, divergence: last.divergence };
+		return last;
 	}
 
 	/**

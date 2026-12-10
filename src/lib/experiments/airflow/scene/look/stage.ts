@@ -4,9 +4,11 @@ import type { StageHost } from '$lib/experiments/engine/experience.svelte';
 import { LabelLayer } from '$lib/experiments/engine/labels';
 import type { SceneHost, SceneInput } from '$lib/experiments/engine/types';
 import type { LoadHooks } from '../../load';
+import type { Diagnostics } from '../../solver/types';
 import type { WarmUp } from '../../sim/session';
 import { detectSmallDevice } from '../../sim/device';
 import type { SimsCamera } from '../camera/controls';
+import type { CameraState } from '../camera/sims';
 import { CameraOpening, type Opening } from '../camera/opening';
 import { disposeLookAssets, type LookAssets } from './assets';
 import { Post } from './post';
@@ -72,8 +74,23 @@ export interface WorldHost extends SceneHost {
 	quality(): Quality;
 }
 
+/**
+ * What the offline render mode (`film/`) drives a world with, instead of the page's frame loop: the world is built, stepped by the
+ * shot's own steps, and drawn one frame at a time (`AirflowStage.film`).
+ */
+export interface FilmControl {
+	/** Waits for the session to build its world on the shot's grid. Resolves to what it built, for the log. */
+	start(): Promise<{ backend: 'webgpu' | 'cpu'; cell: number; cells: number }>;
+	/** Releases smoke (or not) at a point and steps the solver by `steps` equal steps of `dt`, reading the volume at the end if asked. */
+	advance(plan: { steps: number; dt: number; volume: boolean; burst: { at: { x: number; y: number; z: number }; strength: number } | null }): Promise<Diagnostics>;
+	/** Puts the camera at a state and says what the next frame moves the air by (`dt`, simulated s) and when its volume was read (`at`, s). */
+	look(camera: CameraState, frame: { dt: number; at: number }): void;
+}
+
 /** The world the host draws. */
 export interface World {
+	/** Present on a world made for the offline render mode. */
+	film?: FilmControl;
 	scene: Scene;
 	camera: PerspectiveCamera;
 	/** The Sims camera, which the host feeds the camera's share of the input. */
@@ -133,6 +150,11 @@ interface Slot {
 	undo: (() => void)[];
 }
 
+/** What the offline render mode (`film/`) asks of the stage: the quality to draw at, whatever tier the device would pick. Frames are drawn by `AirflowStage.film`, never by the page's frame loop. */
+export interface FilmStageOptions {
+	quality: Quality;
+}
+
 export class AirflowStage implements StageHost {
 	private renderer: WebGLRenderer | null = null;
 	private environment: Texture | null = null;
@@ -147,7 +169,8 @@ export class AirflowStage implements StageHost {
 	constructor(
 		private readonly factory: WorldFactory,
 		private readonly assets: LookAssets | null,
-		private readonly hooks?: LoadHooks
+		private readonly hooks?: LoadHooks,
+		private readonly filming?: FilmStageOptions
 	) {
 		this.resizes = new ResizeObserver(() => this.resize());
 		document.addEventListener('visibilitychange', this.onVisibility);
@@ -158,6 +181,7 @@ export class AirflowStage implements StageHost {
 	 * guess. Asked every frame, so the guess is made once.
 	 */
 	private tierFor(options: SlotOptions): QualityTier {
+		if (this.filming) return this.filming.quality.tier;
 		const asked = this.asked(options);
 		if (asked) return asked;
 		this.guess ??= chooseQuality({ search: location.search, small: detectSmallDevice(), cores: navigator.hardwareConcurrency, software: this.software });
@@ -177,6 +201,7 @@ export class AirflowStage implements StageHost {
 
 	/** What a tier draws: its own settings, or the lighter low tier for WebGL in software when nobody asked for a tier by name. */
 	private qualityFor(options: SlotOptions, tier: QualityTier): Quality {
+		if (this.filming) return this.filming.quality;
 		return this.software && !this.asked(options) ? SOFTWARE : QUALITY[tier];
 	}
 
@@ -374,6 +399,27 @@ export class AirflowStage implements StageHost {
 		this.renderer?.domElement.remove();
 	}
 
+	/**
+	 * The offline render mode's way in (`film/`): once the world is compiled and drawn, `frame` moves the world on and draws it at the
+	 * view's size now, and `canvas` is what it drew on. Null before there is a world on show, and on a stage that is not a film's.
+	 */
+	film(): { world: World; canvas: HTMLCanvasElement; frame(dt: number): void } | null {
+		const slot = this.slot;
+		const renderer = this.renderer;
+		if (!this.filming || !slot || !renderer || slot.phase === 'compile') return null;
+		return {
+			world: slot.world,
+			canvas: renderer.domElement,
+			frame: (dt) => {
+				// The view's size now, not the observer's last word on it, and the shadow drawn for where everything is.
+				this.resize();
+				slot.world.update(dt);
+				renderer.shadowMap.needsUpdate = true;
+				this.draw(slot, dt);
+			}
+		};
+	}
+
 	invalidate() {
 		this.dirty = true;
 		this.schedule();
@@ -419,7 +465,8 @@ export class AirflowStage implements StageHost {
 		const renderer = this.renderer!;
 		slot.tier = tier;
 		slot.quality = this.qualityFor(slot.options, tier);
-		slot.ratio = Math.min(window.devicePixelRatio || 1, slot.quality.pixelRatio);
+		// A film is drawn at the pixel ratio it asks for, whatever the screen's.
+		slot.ratio = this.filming ? slot.quality.pixelRatio : Math.min(window.devicePixelRatio || 1, slot.quality.pixelRatio);
 		renderer.setPixelRatio(slot.ratio);
 		slot.world.setQuality(slot.quality);
 		slot.post?.dispose();
@@ -450,7 +497,8 @@ export class AirflowStage implements StageHost {
 	}
 
 	private schedule() {
-		if (this.frame || !this.slot || document.hidden) return;
+		// A film draws its own frames (`film`): the page's frame loop stays still.
+		if (this.filming || this.frame || !this.slot || document.hidden) return;
 		this.frame = requestAnimationFrame(this.tick);
 	}
 

@@ -1,11 +1,13 @@
-import { Box3, Vector2, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
+import { Box3, DataTexture, RGBAFormat, RepeatWrapping, UnsignedByteType, Vector2, type Material, type Mesh, type Object3D, type PerspectiveCamera, type Scene, type WebGLRenderer } from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { GTAOPass } from 'three/addons/postprocessing/GTAOPass.js';
+import { SimplexNoise } from 'three/addons/math/SimplexNoise.js';
 import { OutputPass } from 'three/addons/postprocessing/OutputPass.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
 import { ShaderPass } from 'three/addons/postprocessing/ShaderPass.js';
 import { SMAAPass } from 'three/addons/postprocessing/SMAAPass.js';
 import { UnrealBloomPass } from 'three/addons/postprocessing/UnrealBloomPass.js';
+import { seeded } from '../../film/shot';
 import type { Quality } from './quality';
 
 /**
@@ -56,6 +58,28 @@ const GradeShader = {
 		}`
 };
 
+/**
+ * The noise GTAO's denoise turns its samples by, as `GTAOPass` makes it (64 by 64 simplex noise in four channels), but from a fixed seed:
+ * `GTAOPass` seeds its own from `Math.random`, so no two loads, and no two renders of one film, drew the same edges.
+ */
+function denoiseNoise(size = 64) {
+	const simplex = new SimplexNoise({ random: seeded(0x6a74) });
+	const data = new Uint8Array(size * size * 4);
+	for (let i = 0; i < size; i++)
+		for (let j = 0; j < size; j++) {
+			const at = (i * size + j) * 4;
+			data[at] = (simplex.noise(i, j) * 0.5 + 0.5) * 255;
+			data[at + 1] = (simplex.noise(i + size, j) * 0.5 + 0.5) * 255;
+			data[at + 2] = (simplex.noise(i, j + size) * 0.5 + 0.5) * 255;
+			data[at + 3] = (simplex.noise(i + size, j + size) * 0.5 + 0.5) * 255;
+		}
+	const texture = new DataTexture(data, size, size, RGBAFormat, UnsignedByteType);
+	texture.wrapS = RepeatWrapping;
+	texture.wrapT = RepeatWrapping;
+	texture.needsUpdate = true;
+	return texture;
+}
+
 /** GTAO whose working buffers are a share of the picture's size, and which leaves see-through things (glass, the slice, markers) out of its depth. */
 class ScaledGTAOPass extends GTAOPass {
 	private readonly hidden: Object3D[] = [];
@@ -68,6 +92,9 @@ class ScaledGTAOPass extends GTAOPass {
 		private readonly scale: number
 	) {
 		super(scene, camera, Math.max(1, Math.round(width * scale)), Math.max(1, Math.round(height * scale)));
+		this.pdNoiseTexture.dispose();
+		this.pdNoiseTexture = denoiseNoise();
+		this.pdMaterial.uniforms.tNoise.value = this.pdNoiseTexture;
 	}
 
 	override setSize(width: number, height: number) {
