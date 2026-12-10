@@ -53,33 +53,58 @@ async function emptyFloor(page: Page) {
 	throw new Error('No empty floor under the pointer.');
 }
 
+type Point = { x: number; y: number };
+
+/**
+ * What the HUD's `attribute` reads with the mouse over each of `points`, in one round trip: a scan by `page.mouse` takes minutes on CI's
+ * machines. The Stage takes these moves as the mouse's (its hover is picked on each move), and the HUD's attribute is read once Svelte has
+ * flushed. The mouse is left where it was: move it to the point found.
+ */
+const readAt = (page: Page, points: Point[], attribute: string) =>
+	page.evaluate(
+		async ({ points, attribute }) => {
+			const canvas = document.querySelector('.stage-view canvas')!;
+			const hud = document.querySelector('.hud')!;
+			const values: (string | null)[] = [];
+			for (const { x, y } of points) {
+				canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }));
+				await new Promise((resolve) => setTimeout(resolve));
+				values.push(hud.getAttribute(attribute));
+			}
+			return values;
+		},
+		{ points, attribute }
+	);
+
+/** Points over the Stage in a grid, row by row, as shares of its box from `from` to `to` by `step`. */
+async function grid(page: Page, from: Point, to: Point, step: Point) {
+	const box = (await view(page).boundingBox())!;
+	const points: Point[] = [];
+	for (let fy = from.y; fy <= to.y; fy += step.y)
+		for (let fx = from.x; fx <= to.x; fx += step.x) points.push({ x: box.x + box.width * fx, y: box.y + box.height * fy });
+	return points;
+}
+
 /** Moves the mouse over the world until the HUD says it is over a thing of `kind`, and returns that point and the thing's id. */
 async function pointAt(page: Page, kind: 'device') {
-	const box = (await view(page).boundingBox())!;
-	for (let fy = 0.2; fy <= 0.86; fy += 0.03)
-		for (let fx = 0.15; fx <= 0.9; fx += 0.025) {
-			const x = box.x + box.width * fx;
-			const y = box.y + box.height * fy;
-			await page.mouse.move(x, y);
-			const hovered = (await hud(page).getAttribute('data-hovered')) ?? '';
-			if (!hovered.startsWith(`${kind}:`)) continue;
-			// The first point found is at the thing's edge: aim at the middle of its row, a little lower, where its mesh is.
-			let right = x;
-			while (right < box.x + box.width && (await hud(page).getAttribute('data-hovered')) === hovered) await page.mouse.move((right += 3), y);
-			const middle = { x: (x + right) / 2, y: y + 6 };
-			await page.mouse.move(middle.x, middle.y);
-			return { ...middle, id: hovered.slice(kind.length + 1) };
-		}
-	throw new Error(`Nothing of kind ${kind} under the pointer anywhere on the Stage.`);
+	const points = await grid(page, { x: 0.15, y: 0.2 }, { x: 0.9, y: 0.86 }, { x: 0.025, y: 0.03 });
+	const values = await readAt(page, points, 'data-hovered');
+	const found = values.findIndex((value) => value?.startsWith(`${kind}:`));
+	if (found < 0) throw new Error(`Nothing of kind ${kind} under the pointer anywhere on the Stage.`);
+	const hovered = values[found]!;
+	// The first point found is at the thing's edge: aim at the middle of its row, a little lower, where its mesh is.
+	const { left, right } = await span(page, hovered, points[found]);
+	const middle = { x: (left + right) / 2, y: points[found].y + 6 };
+	await page.mouse.move(middle.x, middle.y);
+	return { ...middle, id: hovered.slice(kind.length + 1) };
 }
 
 /** Where, along the row at `y`, the pointer is over `hovered`: the leftmost and rightmost x within 200 px of `near`, by 2 px steps. */
-async function span(page: Page, hovered: string, near: { x: number; y: number }) {
-	const xs: number[] = [];
-	for (let x = near.x - 200; x <= near.x + 200; x += 2) {
-		await page.mouse.move(x, near.y);
-		if ((await hud(page).getAttribute('data-hovered')) === hovered) xs.push(x);
-	}
+async function span(page: Page, hovered: string, near: Point) {
+	const points: Point[] = [];
+	for (let x = near.x - 200; x <= near.x + 200; x += 2) points.push({ x, y: near.y });
+	const values = await readAt(page, points, 'data-hovered');
+	const xs = points.filter((_, i) => values[i] === hovered).map((point) => point.x);
 	return { left: Math.min(...xs), right: Math.max(...xs) };
 }
 
@@ -356,16 +381,12 @@ test.describe('turning a fan (#112)', () => {
 
 		/** Moves the mouse over the world until the HUD says it is over this ring, and returns that point. */
 		const ringAt = async (part: 'turn' | 'tilt') => {
-			const box = (await view(page).boundingBox())!;
 			// Steps of 26 px across and 18 down, inside a ring's 44 px band.
-			for (let fy = 0.15; fy <= 0.9; fy += 0.02)
-				for (let fx = 0.1; fx <= 0.75; fx += 0.018) {
-					const x = box.x + box.width * fx;
-					const y = box.y + box.height * fy;
-					await page.mouse.move(x, y);
-					if ((await hud(page).getAttribute('data-handle')) === part) return { x, y };
-				}
-			throw new Error(`No ${part} ring under the pointer.`);
+			const points = await grid(page, { x: 0.1, y: 0.15 }, { x: 0.75, y: 0.9 }, { x: 0.018, y: 0.02 });
+			const at = points[(await readAt(page, points, 'data-handle')).indexOf(part)];
+			if (!at) throw new Error(`No ${part} ring under the pointer.`);
+			await page.mouse.move(at.x, at.y);
+			return at;
 		};
 
 		const turn = await ringAt('turn');

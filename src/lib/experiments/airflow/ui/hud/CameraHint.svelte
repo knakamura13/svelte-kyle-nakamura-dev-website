@@ -11,8 +11,9 @@
 	/**
 	 * How to move the camera, said once: a small bubble under the top bar, "Drag pan, Right-drag turn, Scroll zoom" (a touch screen's
 	 * gestures on one), with a way to the full list. It comes up a moment after the opening's drift ends, or once the visitor's first press
-	 * on the world stops it, and waits while a menu, a panel or a carried device is in the way. It goes for good, on this browser, once it
-	 * is dismissed or the visitor turns the camera.
+	 * on the world stops it, and waits while a menu, a panel, the Inspector or a carried device is in the way. Only its buttons take the
+	 * pointer: a click or a tap on the rest of it reaches the world under it. It goes for good, on this browser, once it is dismissed or the
+	 * visitor turns the camera.
 	 */
 	const experience = useAirflow();
 	const ui = useHudUi();
@@ -27,7 +28,7 @@
 	let touch = $state(false);
 	const rows = $derived(touch ? TOUCH_HINT : MOUSE_HINT);
 	const revealed = $derived(!loading || loading.phase !== 'loading');
-	const shown = $derived(due && !gone && !experience.menu && !ui.popover && !ui.panel && !experience.carry);
+	const shown = $derived(due && !gone && !experience.menu && !ui.popover && !ui.panel && !ui.inspector && !experience.carry);
 
 	function dismiss() {
 		gone = true;
@@ -84,6 +85,7 @@
 		padding: 4px 4px 4px 14px;
 		border-radius: 16px;
 		translate: -50% 0;
+		pointer-events: none;
 		animation: camera-hint-in 520ms var(--hud-ease) backwards;
 	}
 	ul {
@@ -111,6 +113,9 @@
 		font: inherit;
 		font-size: 12.5px;
 		font-weight: 650;
+	}
+	button {
+		pointer-events: auto;
 	}
 	.more {
 		min-height: 44px;
