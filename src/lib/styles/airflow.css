@@ -8,12 +8,13 @@ html:has(.airflow-immersive),body:has(.airflow-immersive) { height:100%; overflo
 /* The world fills the window. */
 .airflow-figure { position:absolute; inset:0; margin:0; }
 .airflow-world .stage-view { position:absolute; inset:0; height:auto; aspect-ratio:auto; background-color:var(--tint); }
-.airflow-world .stage-view canvas { cursor:default; touch-action:none; }
+.airflow-world .stage-view canvas { cursor:grab; touch-action:none; }
 /* The ring round the focused world is blue with a white band inside it, so one of the two stands out from a dark lawn or a pale sky. */
 .airflow-world .stage-view:focus-visible::after { border-radius:0; box-shadow:inset 0 0 0 2px #fff; }
 .airflow-world .stage-note { color:var(--ink); font-size:14px; }
 
-/* The cursor says what a click on the world does: choose the thing under it, pin a probe or release smoke, or put a carried device down. */
+/* The cursor says what a press on the world does: grab the floor to pan (an open hand, closed while it pans), choose the thing under it,
+   pin a probe or release smoke, or put a carried device down. */
 .airflow-world[data-hovering] .stage-view canvas { cursor:pointer; }
 .airflow-world:is([data-tool="probe"],[data-tool="smoke"]) .stage-view canvas { cursor:crosshair; }
 .airflow-world[data-carrying] .stage-view canvas { cursor:copy; }

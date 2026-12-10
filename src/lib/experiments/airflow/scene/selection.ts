@@ -655,9 +655,8 @@ interface Press {
 	y: number;
 	/** It wandered past the slop, so it was a drag (the camera's, or a device's), not a click. */
 	moved: boolean;
-	/** Handed to the scene's own input, as itself or as a finger (`asTouch`). */
+	/** Handed to the scene's own input. */
 	forwarded: boolean;
-	asTouch: boolean;
 	/** What a click opens the menu of; undefined when a click opens nothing, null when it clears the choice. */
 	click: Target | null | undefined;
 }
@@ -666,9 +665,9 @@ const same = (a: Target | null, b: Target | null) => a === b || (!!a && !!b && a
 
 /**
  * A press on the world does what the HUD's tool says. With Select or Build, a click on a door, window, device or Probe opens its
- * menu and a click on nothing clears it, while a drag still turns the camera; a device or one of its handles is dragged as before.
- * With Probe and Smoke a mouse acts as a finger does in Probe and Emit mode (`scene/input.ts`): a click pins a Probe, a press releases
- * smoke at once and drags its source, and the camera stays still. A finger and the keys follow `View.mode`, which each tool sets.
+ * menu and a click on nothing clears it; a device or one of its handles is dragged as before. With Probe and Smoke the scene's input
+ * has the press (`scene/input.ts`): a still click pins a Probe, a still hold releases smoke and then drags its source. In every tool a
+ * mouse drag on nothing past the slop pans the camera (`drags`). A finger and the keys follow `View.mode`, which each tool sets.
  */
 export class ToolInput implements SceneInput {
 	private press: Press | null = null;
@@ -693,9 +692,11 @@ export class ToolInput implements SceneInput {
 		this.host.hover(target);
 	}
 
-	/** A mouse press handed on as a finger's, so the scene's input gives it a finger's meaning in Probe and Emit mode. */
-	private static asTouch(event: PointerEvent): PointerEvent {
-		return { pointerId: event.pointerId, pointerType: 'touch', clientX: event.clientX, clientY: event.clientY, button: event.button } as PointerEvent;
+	/** A press the camera may pan with: it wandered past the slop, and the scene's input, if it has it, does nothing else with it. */
+	drags(pointerId: number) {
+		const press = this.press;
+		if (!press || press.id !== pointerId || !press.moved) return false;
+		return press.forwarded ? (this.inner.drags?.(pointerId) ?? false) : true;
 	}
 
 	pointer(phase: PointerPhase, event: PointerEvent, ndc: { x: number; y: number }): boolean {
@@ -705,11 +706,10 @@ export class ToolInput implements SceneInput {
 		}
 		if (phase === 'down') return this.down(event, ndc);
 		const press = this.press?.id === event.pointerId ? this.press : null;
-		const relay = (p: Press) => (p.asTouch ? ToolInput.asTouch(event) : event);
 		if (phase === 'move') {
 			if (press) {
 				if (!press.moved && Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP_PX) press.moved = true;
-				return press.forwarded ? this.inner.pointer('move', relay(press), ndc) : false;
+				return press.forwarded ? this.inner.pointer('move', event, ndc) : false;
 			}
 			if (event.pointerType !== 'mouse') return false;
 			const tool = this.host.tool();
@@ -722,41 +722,40 @@ export class ToolInput implements SceneInput {
 		// 'up'
 		if (!press) return false;
 		this.press = null;
-		if (press.forwarded) this.inner.pointer('up', relay(press), ndc);
+		if (press.forwarded) this.inner.pointer('up', event, ndc);
 		if (!press.moved && press.click !== undefined) this.host.select(press.click, press.click !== null);
 		return false;
 	}
 
 	private down(event: PointerEvent, ndc: { x: number; y: number }): boolean {
 		const tool = this.host.tool();
-		const start = (forwarded: boolean, asTouch: boolean, click: Press['click']) => {
-			this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, forwarded, asTouch, click };
+		const start = (forwarded: boolean, click: Press['click']) => {
+			this.press = { id: event.pointerId, x: event.clientX, y: event.clientY, moved: false, forwarded, click };
 		};
 		// While a device is carried, a click is the HUD's to put it down, and a drag still turns the camera.
 		if (this.host.carrying?.()) {
-			start(false, false, undefined);
+			start(false, undefined);
 			return false;
 		}
 		// A device or a handle of the chosen one is taken hold of in every tool, as before.
 		const grab = this.host.grab(ndc);
 		if (grab) {
 			// A click (no drag) on the device or on one of its handles opens its menu; a drag moves, turns or aims it.
-			start(true, false, { kind: 'device', id: grab.device });
+			start(true, { kind: 'device', id: grab.device });
 			return this.inner.pointer('down', event, ndc);
 		}
 		if (tool === 'probe' || tool === 'smoke') {
 			// A click on a Probe with the Probe tool opens its menu instead of pinning another beside it.
 			const probe = tool === 'probe' ? this.host.pickAt(ndc, ['probe']) : null;
 			if (probe) {
-				start(false, false, probe);
+				start(false, probe);
 				return true;
 			}
-			const asTouch = event.pointerType === 'mouse';
-			start(true, asTouch, undefined);
-			return this.inner.pointer('down', asTouch ? ToolInput.asTouch(event) : event, ndc);
+			start(true, undefined);
+			return this.inner.pointer('down', event, ndc);
 		}
 		// Select and Build: the press is the camera's unless it ends where it began, which is a click on whatever is there.
-		start(false, false, this.host.pickAt(ndc));
+		start(false, this.host.pickAt(ndc));
 		return false;
 	}
 }

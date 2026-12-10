@@ -68,8 +68,10 @@ interface Press {
 	/** Where it began on the slice, and whether that is air (smoke and probes need air). */
 	point: Point3 | null;
 	air: boolean;
-	/** It wandered past the slop, so it is a drag, which the orbit rig takes. */
+	/** It wandered past the slop, so it is a drag, which pans the camera. */
 	dragged: boolean;
+	/** A mouse press that stayed still for `HOLD_MS`: no longer a click, and smoke if the mode releases it on a hold. */
+	held: boolean;
 	/** The scene keeps this press for itself (touch in probe or emit mode), so the rig never sees it. */
 	owned: boolean;
 	/** Smoke is being released for this press. */
@@ -79,8 +81,9 @@ interface Press {
 }
 
 /**
- * What the pointer and the keys do on the Stage. A mouse needs no mode: hovering reads the air under it, a click pins a
- * probe, a hold releases smoke, and a drag orbits. A finger and the keyboard use the mode toggle: in look mode they only
+ * What the pointer and the keys do on the Stage. A mouse hovers to read the air under it, and a drag past the slop pans the camera
+ * (`drags`). A still click pins a probe (in look and probe mode), and a still hold releases smoke where it pressed and then drags
+ * the source along (in look and emit mode). A finger and the keyboard use the mode toggle: in look mode they only
  * orbit and scroll, in probe mode a finger reads where it is and a lift pins there (the arrow keys move a cursor and Enter
  * pins it), and in emit mode a finger releases smoke where it is, following it (Enter toggles smoke at the keyboard
  * cursor). The press that becomes a hold is timed by `tick`, once a frame, so nothing here needs a timer.
@@ -103,7 +106,13 @@ export class AirflowInput implements SceneInput {
 	/** True while the Stage must keep drawing for the input: a press that may still become a hold, smoke being released, or a device being dragged. */
 	get busy() {
 		const press = this.press;
-		return this.cursorEmitting || !!this.held || !!this.refused || (!!press && (press.emitting || (!press.owned && !press.dragged)));
+		return this.cursorEmitting || !!this.held || !!this.refused || (!!press && (press.emitting || (!press.owned && !press.dragged && !press.held)));
+	}
+
+	/** Whether the mouse press `pointerId` is a drag: past the slop, and not releasing smoke. The Stage pans the camera with it. */
+	drags(pointerId: number) {
+		const press = this.press;
+		return !!press && press.id === pointerId && !press.owned && press.dragged && !press.emitting;
 	}
 
 	touchAction(): 'pan-y' | 'none' {
@@ -165,7 +174,7 @@ export class AirflowInput implements SceneInput {
 		if (touch && mode === 'look') return false;
 		const point = this.host.pick(ndc);
 		const owned = touch;
-		const press: Press = { id: event.pointerId, touch, x: event.clientX, y: event.clientY, at: this.host.now(), point, air: !!point && !!this.host.read(point)?.inAir, dragged: false, owned, emitting: false, last: point };
+		const press: Press = { id: event.pointerId, touch, x: event.clientX, y: event.clientY, at: this.host.now(), point, air: !!point && !!this.host.read(point)?.inAir, dragged: false, held: false, owned, emitting: false, last: point };
 		this.press = press;
 		this.show(point);
 		if (owned && mode === 'emit' && press.air) this.startSmoke(press);
@@ -181,9 +190,11 @@ export class AirflowInput implements SceneInput {
 			if (press.emitting && point && this.host.read(point)?.inAir) this.host.emit(point);
 			return;
 		}
-		if (!press.dragged && Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP_PX) press.dragged = true;
-		// A mouse keeps reading under the pointer, even while the camera orbits, until smoke is coming from where it pressed.
-		if (!press.emitting) this.show(point);
+		if (!press.dragged && !press.emitting && Math.hypot(event.clientX - press.x, event.clientY - press.y) > SLOP_PX) press.dragged = true;
+		// A held press releasing smoke drags its source along, as a finger does; otherwise the mouse keeps reading under the pointer while the camera pans.
+		if (press.emitting) {
+			if (point && this.host.read(point)?.inAir) this.host.emit(point);
+		} else this.show(point);
 	}
 
 	private up(press: Press, event: PointerEvent) {
@@ -192,7 +203,7 @@ export class AirflowInput implements SceneInput {
 		else if (press.owned) {
 			// A finger in probe mode pins where it lifted.
 			if (this.host.mode() === 'probe' && press.last && this.host.read(press.last)?.inAir) this.tap(press.last, event.clientX, event.clientY, true);
-		} else if (!press.dragged && press.air && press.point && this.host.now() - press.at < HOLD_MS) this.tap(press.point, press.x, press.y, false);
+		} else if (!press.dragged && !press.held && press.air && press.point && this.host.mode() !== 'emit') this.tap(press.point, press.x, press.y, false);
 		if (press.touch) this.show(null);
 	}
 
@@ -240,10 +251,11 @@ export class AirflowInput implements SceneInput {
 			this.host.pin(point);
 		}
 		const press = this.press;
-		if (press && !press.owned && !press.dragged && !press.emitting && this.host.now() - press.at >= HOLD_MS) {
-			// Nothing to release smoke into on furniture or outside the home: let the press be a plain press.
+		// Probe mode has no hold: a slow click there still pins.
+		if (press && !press.owned && !press.dragged && !press.held && this.host.mode() !== 'probe' && this.host.now() - press.at >= HOLD_MS) {
+			press.held = true;
+			// Nothing to release smoke into on furniture or outside the home: the press stays a plain press, which may still pan.
 			if (press.air) this.startSmoke(press);
-			else press.dragged = true;
 		}
 		return this.busy;
 	}

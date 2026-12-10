@@ -143,6 +143,58 @@ test.describe('a mouse', () => {
 		expect(h.log.pins).toEqual([]);
 	});
 
+	test('a drag past the slop is the camera’s pan, in every mode; a wobble, a hold releasing smoke and a finger are not', () => {
+		for (const mode of ['look', 'probe', 'emit'] as const) {
+			const h = harness(mode);
+			const down = h.pointer('mouse');
+			h.input.pointer('down', down, h.ndc);
+			h.input.pointer('move', h.moved(down, SLOP_PX - 1), h.ndc);
+			expect(h.input.drags(down.pointerId), `${mode}: a wobble is still a click`).toBe(false);
+			h.input.pointer('move', h.moved(down, SLOP_PX + 1), h.ndc);
+			expect(h.input.drags(down.pointerId), `${mode}: past the slop it pans`).toBe(true);
+			expect(h.input.drags(down.pointerId + 1), 'another pointer is not this press').toBe(false);
+			h.input.pointer('up', down, h.ndc);
+			expect(h.input.drags(down.pointerId), 'a lifted press is over').toBe(false);
+			expect(h.log.pins).toEqual([]);
+			expect(h.log.emits).toEqual([]);
+		}
+		const held = harness('emit');
+		const down = held.pointer('mouse');
+		held.input.pointer('down', down, held.ndc);
+		held.advance(HOLD_MS + 1);
+		held.input.tick();
+		held.pick({ x: 2, y: 1.1, z: 1 });
+		held.input.pointer('move', held.moved(down, SLOP_PX * 4), held.ndc);
+		expect(held.input.drags(down.pointerId), 'a hold releasing smoke drags its source, not the camera').toBe(false);
+		expect(held.log.emits).toEqual([{ x: 1, y: 1.1, z: 1 }, { x: 2, y: 1.1, z: 1 }]);
+		const finger = harness('look');
+		const touch = finger.pointer('touch');
+		finger.input.pointer('down', touch, finger.ndc);
+		finger.input.pointer('move', finger.moved(touch, SLOP_PX * 4), finger.ndc);
+		expect(finger.input.drags(touch.pointerId), 'a finger pans through the camera’s own touch handling').toBe(false);
+	});
+
+	test('the Probe tool pins on a still click however slow, and the Smoke tool releases smoke only on a hold', () => {
+		const probe = harness('probe');
+		probe.input.pointer('down', probe.pointer('mouse'), probe.ndc);
+		probe.advance(HOLD_MS * 3);
+		probe.input.tick();
+		probe.input.pointer('up', probe.pointer('mouse'), probe.ndc);
+		expect(probe.log.pins).toEqual([{ x: 1, y: 1.1, z: 1 }]);
+		expect(probe.log.emits).toEqual([]);
+
+		const smoke = harness('emit');
+		smoke.input.pointer('down', smoke.pointer('mouse'), smoke.ndc);
+		smoke.input.pointer('up', smoke.pointer('mouse'), smoke.ndc);
+		expect(smoke.log.pins, 'a click with the Smoke tool pins nothing').toEqual([]);
+		expect(smoke.log.emits).toEqual([]);
+		smoke.input.pointer('down', smoke.pointer('mouse'), smoke.ndc);
+		smoke.advance(HOLD_MS);
+		smoke.input.tick();
+		smoke.input.pointer('up', smoke.pointer('mouse'), smoke.ndc);
+		expect(smoke.log.emits).toEqual([{ x: 1, y: 1.1, z: 1 }, null]);
+	});
+
 	test('an up with no press, as a lost-pointer-capture event sends after the pointer-up, does nothing', () => {
 		const h = harness();
 		h.input.pointer('down', h.pointer('mouse'), h.ndc);

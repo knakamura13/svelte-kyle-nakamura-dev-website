@@ -537,6 +537,8 @@ export class AirflowStage implements StageHost {
 		const fingers = new Map<number, { x: number; y: number }>();
 		/** Fingers that have made a pinch: the camera's until they lift, and the tools see no more of them. */
 		const pinched = new Set<number>();
+		/** Left presses the tools did not claim, and where each began: one that becomes a drag (`SceneInput.drags`) pans the camera from there. */
+		const grabs = new Map<number, { x: number; y: number }>();
 
 		// Anything the visitor does (a click or a touch anywhere, a key, the wheel) takes the camera from the opening at once: the drift
 		// stops where it is, before the input itself is handled, so the input moves the camera from there.
@@ -595,11 +597,12 @@ export class AirflowStage implements StageHost {
 				return;
 			}
 			// A finger the tools did not take pans the camera (two pinch and twist). A left press the tools did not take stays theirs to
-			// time (a click pins, a hold releases smoke), and is reported as it moves and lifts.
+			// time (a click pins, a hold releases smoke), and is reported as it moves and lifts; once they call it a drag, it pans.
 			if (!mouse && controls.pointerDown(event)) {
 				slot.camera.add(event.pointerId);
 				view.dataset.dragging = 'true';
 			}
+			if (mouse) grabs.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			canvas.setPointerCapture?.(event.pointerId);
 			this.invalidate();
 		});
@@ -608,12 +611,22 @@ export class AirflowStage implements StageHost {
 			const ndc = this.ndc(event, canvas);
 			if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (!pinched.has(event.pointerId)) world.input.pointer('move', event, ndc);
+			// The pan starts where the press began, so the floor that was grabbed stays under the pointer.
+			const grab = grabs.get(event.pointerId);
+			if (grab && world.input.drags?.(event.pointerId)) {
+				grabs.delete(event.pointerId);
+				if (controls.pointerDown({ pointerId: event.pointerId, pointerType: 'mouse', button: 1, altKey: false, clientX: grab.x, clientY: grab.y })) {
+					slot.camera.add(event.pointerId);
+					view.dataset.dragging = 'true';
+				}
+			}
 			if (slot.claimed !== event.pointerId) controls.pointerMove(event);
 			this.invalidate();
 		});
 
 		const end = (event: PointerEvent) => {
 			fingers.delete(event.pointerId);
+			grabs.delete(event.pointerId);
 			if (pinched.delete(event.pointerId)) {
 				controls.pointerUp(event);
 				slot.camera.delete(event.pointerId);

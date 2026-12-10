@@ -1,0 +1,184 @@
+import { expect, test, type Page } from '@playwright/test';
+import { requireWebGL2 } from './webgl';
+import { DEVICE_MODELS } from '../src/lib/experiments/airflow/devices/catalog';
+
+/**
+ * The camera and placement from the mouse (#109 to #112): a left drag on empty floor pans with a grab hand, while a still click still
+ * pins a Probe, a still hold still releases smoke and a press on a device still drags it.
+ */
+
+/** The coarsest grid, so the warm-up does not load the machine, and the Home's default view, so the points below are of the whole home. */
+const PAGE = '/experiments/airflow?cell=0.3&camera=6,3.9,32,0.9,-10';
+const boxFan = DEVICE_MODELS.find((model) => model.kind === 'box-fan')!;
+
+test.use({ locale: 'en-US' });
+
+test.beforeEach(async ({ page }) => {
+	test.setTimeout(120_000);
+	await requireWebGL2(page);
+	await page.emulateMedia({ reducedMotion: 'reduce' });
+	await page.setViewportSize({ width: 1440, height: 900 });
+});
+
+const hud = (page: Page) => page.locator('.hud');
+const live = (page: Page) => page.locator('.hud p[aria-live="polite"]');
+const view = (page: Page) => page.getByRole('application', { name: /^The air in the/ });
+const canvas = (page: Page) => view(page).locator('canvas');
+const focus = (page: Page) => view(page).getAttribute('data-focus');
+const cursor = (page: Page) => canvas(page).evaluate((element) => getComputedStyle(element).cursor);
+const probes = (page: Page) => page.locator('.hud li[data-probe]');
+const releasing = (page: Page) => page.locator('.hud [role="status"][data-releasing]');
+
+async function open(page: Page) {
+	await page.goto(PAGE);
+	await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+	await expect(hud(page)).toHaveAttribute('data-tool', 'select');
+}
+
+/** A point over the home's floor where nothing is under the pointer (`data-hovered` empty), as a share of the Stage, in px. */
+async function emptyFloor(page: Page) {
+	const box = (await view(page).boundingBox())!;
+	for (const [fx, fy] of [
+		[0.5, 0.55],
+		[0.45, 0.6],
+		[0.55, 0.6],
+		[0.42, 0.5],
+		[0.58, 0.5]
+	]) {
+		const at = { x: box.x + box.width * fx, y: box.y + box.height * fy };
+		await page.mouse.move(at.x, at.y);
+		if (!(await hud(page).getAttribute('data-hovered'))) return at;
+	}
+	throw new Error('No empty floor under the pointer.');
+}
+
+/** Moves the mouse over the world until the HUD says it is over a thing of `kind`, and returns that point and the thing's id. */
+async function pointAt(page: Page, kind: 'device') {
+	const box = (await view(page).boundingBox())!;
+	for (let fy = 0.2; fy <= 0.86; fy += 0.03)
+		for (let fx = 0.15; fx <= 0.9; fx += 0.025) {
+			const x = box.x + box.width * fx;
+			const y = box.y + box.height * fy;
+			await page.mouse.move(x, y);
+			const hovered = (await hud(page).getAttribute('data-hovered')) ?? '';
+			if (!hovered.startsWith(`${kind}:`)) continue;
+			// The first point found is at the thing's edge: aim at the middle of its row, a little lower, where its mesh is.
+			let right = x;
+			while (right < box.x + box.width && (await hud(page).getAttribute('data-hovered')) === hovered) await page.mouse.move((right += 3), y);
+			const middle = { x: (x + right) / 2, y: y + 6 };
+			await page.mouse.move(middle.x, middle.y);
+			return { ...middle, id: hovered.slice(kind.length + 1) };
+		}
+	throw new Error(`Nothing of kind ${kind} under the pointer anywhere on the Stage.`);
+}
+
+/** Where, along the row at `y`, the pointer is over `hovered`: the leftmost and rightmost x within 200 px of `near`, by 2 px steps. */
+async function span(page: Page, hovered: string, near: { x: number; y: number }) {
+	const xs: number[] = [];
+	for (let x = near.x - 200; x <= near.x + 200; x += 2) {
+		await page.mouse.move(x, near.y);
+		if ((await hud(page).getAttribute('data-hovered')) === hovered) xs.push(x);
+	}
+	return { left: Math.min(...xs), right: Math.max(...xs) };
+}
+
+/** Places a box fan from the Build catalog at the best free spot, as Enter on its card does, and goes back to Select. Returns its id. */
+async function placeFan(page: Page) {
+	await page.keyboard.press('2');
+	const build = page.getByRole('region', { name: 'Build' });
+	await expect(build).toBeVisible();
+	await page.locator(`.card[data-model="${boxFan.id}"]`).focus();
+	await page.keyboard.press('Enter');
+	await expect(live(page)).toHaveText(`${boxFan.name} added.`);
+	const selection = (await hud(page).getAttribute('data-selection')) ?? '';
+	expect(selection).toMatch(/^device:/);
+	await page.keyboard.press('Escape');
+	await page.keyboard.press('1');
+	return selection.slice('device:'.length);
+}
+
+test.describe('a left drag on empty floor (#109)', () => {
+	test('pans the camera in every tool, with an open hand over the floor and a closed one while it pans', async ({ page }) => {
+		await open(page);
+		for (const [key, tool] of [
+			['1', 'select'],
+			['2', 'build'],
+			['3', 'probe'],
+			['4', 'smoke']
+		] as const) {
+			await page.keyboard.press(key);
+			await expect(hud(page)).toHaveAttribute('data-tool', tool);
+			const at = await emptyFloor(page);
+			// The Probe and Smoke tools keep their crosshair over the air, where a click pins and a hold releases smoke.
+			expect(await cursor(page), `${tool}: the cursor over empty floor`).toBe(tool === 'probe' || tool === 'smoke' ? 'crosshair' : 'grab');
+			const before = await focus(page);
+			const pinned = await probes(page).count();
+			await page.mouse.down();
+			await page.mouse.move(at.x + 60, at.y + 40, { steps: 6 });
+			await expect(view(page), `${tool}: the drag is the camera’s`).toHaveAttribute('data-dragging', 'true');
+			expect(await cursor(page)).toBe('grabbing');
+			await page.mouse.move(at.x + 140, at.y + 90, { steps: 6 });
+			await page.mouse.up();
+			await expect(view(page)).not.toHaveAttribute('data-dragging', 'true');
+			await expect.poll(() => focus(page), `${tool}: the camera panned`).not.toBe(before);
+			// A drag is no click: no Probe, no smoke, nothing chosen.
+			await expect(probes(page)).toHaveCount(pinned);
+			await expect(releasing(page)).toHaveCount(0);
+			await expect(hud(page)).not.toHaveAttribute('data-selection', /./);
+			// Past the double click, so the next press is one of its own.
+			await page.waitForTimeout(600);
+		}
+	});
+
+	test('a still click still pins a Probe, and a still hold still releases smoke, without moving the camera', async ({ page }) => {
+		await open(page);
+		await page.keyboard.press('3');
+		const at = await emptyFloor(page);
+		const before = await focus(page);
+		await page.mouse.click(at.x, at.y);
+		await expect(probes(page)).toHaveCount(1);
+		// A wobble under the slop is still a click.
+		await page.waitForTimeout(600);
+		const next = await emptyFloor(page);
+		await page.mouse.move(next.x + 30, next.y - 30);
+		await page.mouse.down();
+		await page.mouse.move(next.x + 33, next.y - 28);
+		await page.mouse.up();
+		await expect(probes(page)).toHaveCount(2);
+
+		await page.keyboard.press('4');
+		await page.mouse.move(at.x, at.y);
+		await page.mouse.down();
+		await expect(releasing(page), 'a held press releases smoke').toBeVisible({ timeout: 10_000 });
+		await page.mouse.up();
+		await expect(releasing(page)).toHaveCount(0);
+		expect(await focus(page)).toBe(before);
+	});
+
+	test('a press on a fan still drags the fan, not the camera', async ({ page }) => {
+		await open(page);
+		const id = await placeFan(page);
+		// Nothing chosen, so the press is on the fan's body and not on the handles round a chosen one.
+		const floor = await emptyFloor(page);
+		await page.mouse.click(floor.x, floor.y);
+		await expect(hud(page)).not.toHaveAttribute('data-selection', /./);
+		await page.waitForTimeout(600);
+		const from = await pointAt(page, 'device');
+		expect(from.id).toBe(id);
+		expect(await cursor(page), 'a device keeps its own cursor').toBe('pointer');
+		const was = await span(page, `device:${id}`, from);
+		await page.mouse.move(from.x, from.y);
+		const before = await focus(page);
+		await page.mouse.down();
+		await page.mouse.move(from.x + 20, from.y, { steps: 6 });
+		await page.mouse.move(from.x + 40, from.y, { steps: 6 });
+		await expect(view(page)).not.toHaveAttribute('data-dragging', 'true');
+		await page.mouse.up();
+		expect(await focus(page), 'the camera stayed put').toBe(before);
+		// The press chose the fan it dragged, and the fan came along under the pointer.
+		await expect(hud(page)).toHaveAttribute('data-selection', `device:${id}`);
+		await page.waitForTimeout(300);
+		const now = await span(page, `device:${id}`, { x: from.x + 40, y: from.y });
+		expect(now.left - was.left, 'the fan moved right with the pointer').toBeGreaterThan(20);
+	});
+});
