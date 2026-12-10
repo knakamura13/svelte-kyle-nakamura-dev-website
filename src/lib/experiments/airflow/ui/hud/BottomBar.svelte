@@ -12,7 +12,7 @@
 
 	/**
 	 * The bottom bar: time on the left (pause, 1×, 5×, 20× and the simulated clock), the overlay switcher in the middle with its legend
-	 * over it, and on the right the wall modes, About and Advanced. On a phone it is the View sheet that rises over the toolbar: at its
+	 * over it, and on the right the wall modes, the camera's controls, About and Advanced. On a phone it is the View sheet that rises over the toolbar: at its
 	 * peek the time and the overlays, and in full the walls, the Inspector, About and Advanced too. With the sheet shut, an overlay's
 	 * legend stays under the top bar.
 	 */
@@ -128,6 +128,9 @@
 					<Icon name="inspector" size={22} />
 				</button>
 			{/if}
+			<button type="button" class="ibtn" aria-label="Camera controls" aria-haspopup="dialog" use:tooltip={{ label: 'Camera controls', hint: 'Every way to pan, turn and zoom, the keys too.', side: 'top' }} onclick={() => ui.open('controls')}>
+				<Icon name="mouse" size={22} />
+			</button>
 			<button type="button" class="ibtn" aria-label="About this simulation" aria-haspopup="dialog" use:tooltip={{ label: 'About this simulation', hint: 'How it works, and what it is not.', side: 'top' }} onclick={() => ui.open('about')}>
 				<Icon name="info" size={22} />
 			</button>

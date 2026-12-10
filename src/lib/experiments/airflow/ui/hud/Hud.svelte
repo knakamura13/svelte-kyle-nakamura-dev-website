@@ -6,8 +6,10 @@
 	import AdvancedPanel from './AdvancedPanel.svelte';
 	import BottomBar from './BottomBar.svelte';
 	import Carrier from './Carrier.svelte';
+	import CameraHint from './CameraHint.svelte';
 	import CatalogDrawer from './CatalogDrawer.svelte';
 	import ContextMenu from './ContextMenu.svelte';
+	import ControlsPanel from './ControlsPanel.svelte';
 	import HoverLabel from './HoverLabel.svelte';
 	import Inspector from './Inspector.svelte';
 	import OpeningHint from './OpeningHint.svelte';
@@ -123,8 +125,8 @@
 		const target = event.target as HTMLElement | null;
 		if (target?.closest('input:not([type="range"]), textarea, select, [contenteditable="true"]')) return;
 		if (event.key === 'Escape') {
-			// About is a modal dialog and closes itself; Advanced closes here when the focus is not in it, and gives the focus back.
-			if (ui.panel === 'about') return;
+			// About and the camera's controls are modal dialogs and close themselves; Advanced closes here when the focus is not in it, and gives the focus back.
+			if (ui.panel === 'about' || ui.panel === 'controls') return;
 			if (ui.panel === 'advanced') ui.panel = null;
 			else if (experience.carry) experience.cancelCarry();
 			else if (ui.popover) ui.popover = null;
@@ -184,7 +186,9 @@
 	<Carrier />
 	<Tooltip />
 	<OpeningHint />
+	<CameraHint />
 	{#if ui.panel === 'about'}<AboutPanel />{/if}
+	{#if ui.panel === 'controls'}<ControlsPanel />{/if}
 	{#if ui.panel === 'advanced'}<AdvancedPanel />{/if}
 
 	<p class="hud-status sim-status" role="status" data-status={experience.readout.status} hidden={runaway}>

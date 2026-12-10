@@ -1,4 +1,5 @@
-import { expect, test, type Page } from '@playwright/test';
+import AxeBuilder from '@axe-core/playwright';
+import { devices, expect, test, type Page } from '@playwright/test';
 import { requireWebGL2 } from './webgl';
 import { DEVICE_MODELS } from '../src/lib/experiments/airflow/devices/catalog';
 
@@ -223,5 +224,87 @@ test.describe('a mouse resting at the edge of the world (#110)', () => {
 	test('does nothing for reduced motion', async ({ page }) => {
 		await open(page);
 		expect(await rest(page, { x: 780, y: 3 })).toBe(false);
+	});
+});
+
+test.describe('the camera’s controls (#111)', () => {
+	const hint = (page: Page) => page.getByRole('note', { name: 'Camera controls' });
+	const panel = (page: Page) => page.getByRole('dialog', { name: 'Camera controls' });
+
+	test('a hint names the mouse’s camera controls, opens the full list, and once dismissed does not come back', async ({ page }) => {
+		await open(page);
+		await expect(hint(page)).toBeVisible({ timeout: 10_000 });
+		await expect(hint(page)).toContainText('Drag');
+		await expect(hint(page)).toContainText('Right-drag');
+		await expect(hint(page)).toContainText('Scroll');
+		const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).include('.camera-hint').analyze();
+		expect(scan.violations.map((v) => v.id)).toEqual([]);
+
+		await hint(page).getByRole('button', { name: 'All controls' }).click();
+		await expect(panel(page)).toBeVisible();
+		for (const words of ['Right-drag', 'Turn and tilt', 'Middle-drag', 'Q / E', 'W A S D', 'Home', 'Rest at an edge']) await expect(panel(page)).toContainText(words);
+		const full = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
+		expect(full.violations.map((v) => v.id)).toEqual([]);
+		await page.keyboard.press('Escape');
+		await expect(panel(page)).toHaveCount(0);
+
+		await hint(page).getByRole('button', { name: 'Dismiss the camera hint' }).click();
+		await expect(hint(page)).toHaveCount(0);
+		await page.reload();
+		await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+		await page.waitForTimeout(2500);
+		await expect(hint(page), 'a later visit').toHaveCount(0);
+		// The list stays reachable from the bottom bar, by keyboard too.
+		const button = page.locator('.hud-bottom').getByRole('button', { name: 'Camera controls' });
+		await button.focus();
+		await page.keyboard.press('Enter');
+		await expect(panel(page)).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(button).toBeFocused();
+	});
+
+	test('turning the camera puts the hint away for good', async ({ page }) => {
+		await open(page);
+		await expect(hint(page)).toBeVisible({ timeout: 10_000 });
+		await page.mouse.move(720, 450);
+		await page.mouse.down({ button: 'right' });
+		await page.mouse.move(820, 450, { steps: 6 });
+		await page.mouse.up({ button: 'right' });
+		await expect(hint(page)).toHaveCount(0);
+		await page.reload();
+		await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+		await page.waitForTimeout(2500);
+		await expect(hint(page)).toHaveCount(0);
+	});
+
+	test('waits for the opening’s drift to end', async ({ page }) => {
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		await page.goto('/experiments/airflow?cell=0.3');
+		await expect(view(page)).toHaveAttribute('data-opening', 'playing', { timeout: 60_000 });
+		await expect(hint(page)).toHaveCount(0);
+		await expect(view(page)).toHaveAttribute('data-opening', 'ended', { timeout: 30_000 });
+		await expect(hint(page)).toBeVisible({ timeout: 10_000 });
+	});
+});
+
+test.describe('the camera’s controls on a touch screen (#111)', () => {
+	test.use({ viewport: { width: 390, height: 844 }, deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: devices['iPhone 13'].userAgent });
+	test.beforeEach(async ({ page }) => {
+		await page.setViewportSize({ width: 390, height: 844 });
+	});
+
+	test('names the touch gestures instead', async ({ page }) => {
+		await page.goto(PAGE);
+		await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+		const note = page.getByRole('note', { name: 'Camera controls' });
+		await expect(note).toBeVisible({ timeout: 10_000 });
+		await expect(note).toContainText('One finger');
+		await expect(note).toContainText('Pinch');
+		await expect(note).toContainText('Twist');
+		await expect(note).not.toContainText('Right-drag');
+		await note.getByRole('button', { name: 'All controls' }).tap();
+		const dialog = page.getByRole('dialog', { name: 'Camera controls' });
+		await expect(dialog).toContainText('Twist two fingers');
+		await expect(dialog).not.toContainText('Right-drag');
 	});
 });

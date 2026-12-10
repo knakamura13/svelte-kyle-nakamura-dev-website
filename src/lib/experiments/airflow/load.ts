@@ -88,6 +88,36 @@ export function visitMemory(storage: () => Storage | null | undefined = () => (t
 	};
 }
 
+/**
+ * Whether the camera's hint has gone for good: dismissed, or the visitor turned the camera. Kept in local storage, so it does not come
+ * back on a later visit. Storage that is switched off or full remembers nothing, and the hint shows again.
+ */
+export interface CameraHintMemory {
+	gone(): boolean;
+	remember(): void;
+}
+
+const CAMERA_HINT = 'airflow:camera-hint-gone';
+
+export function cameraHintMemory(storage: () => Storage | null | undefined = () => (typeof localStorage === 'undefined' ? null : localStorage)): CameraHintMemory {
+	return {
+		gone: () => {
+			try {
+				return storage()?.getItem(CAMERA_HINT) === '1';
+			} catch {
+				return false;
+			}
+		},
+		remember: () => {
+			try {
+				storage()?.setItem(CAMERA_HINT, '1');
+			} catch {
+				// No storage: the hint shows again next time.
+			}
+		}
+	};
+}
+
 /** How a visit that arrives at the page opens: a share link opens on its setup, a reload of a visit that has seen the opening at its end, anything else with the drift. */
 export function openingMode(options: { shared: boolean; played: boolean; reducedMotion: boolean }): OpeningMode {
 	if (options.shared) return 'none';
