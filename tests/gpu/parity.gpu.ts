@@ -46,13 +46,15 @@ test('turbulence (eddy viscosity) matches cpu/turbulence.ts', async () => {
 });
 
 test('the pressure solve (assembly, V-cycles, mean removal, projection) matches cpu/pressure.ts', async () => {
-	for (const [nx, ny, nz] of [
-		[12, 10, 8],
-		[24, 20, 14]
-	]) {
-		const c = await call<{ levels: string; velocity: Comparison; pressure: Comparison }>(page, 'pressureParity', 5, nx, ny, nz);
-		report(`pressure ${c.levels} velocity`, c.velocity);
-		report(`pressure ${c.levels} p`, c.pressure);
+	for (const [nx, ny, nz, walls] of [
+		[12, 10, 8, false],
+		[24, 20, 14, false],
+		// With walls: the coarse cells follow them (multigrid.ts), with runs of different lengths.
+		[24, 20, 14, true]
+	] as const) {
+		const c = await call<{ levels: string; velocity: Comparison; pressure: Comparison }>(page, 'pressureParity', 5, nx, ny, nz, walls);
+		report(`pressure${walls ? ' with walls' : ''} ${c.levels} velocity`, c.velocity);
+		report(`pressure${walls ? ' with walls' : ''} ${c.levels} p`, c.pressure);
 		// The V-cycle sums many terms in a different order on the GPU (red-black, reductions), so rounding grows.
 		expect(c.velocity.rel).toBeLessThan(1e-4);
 		expect(c.pressure.rel).toBeLessThan(1e-4);

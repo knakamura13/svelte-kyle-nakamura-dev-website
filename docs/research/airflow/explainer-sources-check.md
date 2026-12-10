@@ -145,7 +145,7 @@ Each claim in "How it works", "What it isn't" and the About panel's opening para
 | Warm air is pushed up, cold air down; fan blades push along their axis | `solver/cpu/forces.ts` `applyBuoyancy` (g·β·θ) and `fanAcceleration`/`applyFans` (along `fan.normal`) |
 | The pressure is corrected so no air is made or lost | `solver/cpu/pressure.ts` `project`; every benchmark in `tests/solver/benchmarks.spec.ts` asserts the divergence below `DIVERGENCE` |
 | Fans push less when the room pushes back, and deliver their rated flow in open air | `solver/cpu/forces.ts` (Δp = Δp_max·(1 − (Q/Q_max)²)) and `devices/solver.ts` `curve` with `WAKE_FACTOR` |
-| A simulated fan delivers its rating to within 2 %, its jet slows as 1 over the distance, with a constant in 5.7 to 6.1 | `tests/solver/benchmarks.spec.ts`, "free round jet from a fan", run 2026-11-04: delivered 101.2 % of rated, decay exponent −0.96, K 6.06 |
+| A simulated fan delivers its rating to within 2 %, its jet slows as 1 over the distance, with a constant of 6.2 where measurements give 5.7 to 6.1 | `tests/solver/benchmarks.spec.ts`, "free round jet from a fan", run 2026-12-10 (after #66's faster pressure solve): delivered 101.2 % of rated, decay exponent −0.88, K 6.20 (6.06 before it, run 2026-11-04) |
 | Each opening takes the wind's pressure on its wall (direction, speed, facade) plus the stack pressure | `homes/weather.ts` `exteriorState` and `windPressureCoefficient` |
 | Flow through an opening is 0.62 × open area × √(2Δp/ρ) | `solver/types.ts` `AIR.cd` 0.62; `solver/cpu/pressure.ts` `opening` |
 | The open area is exact, whatever the grid; half open passes half the area | `homes/rasterize.ts` `coverage` (the exact overlap of the open region with each face) and `amount × maxOpen` |

@@ -7,7 +7,7 @@ import type { QualityTier } from '../look/quality';
 import { RENDER_ORDER } from '../renderOrder';
 import { DepthPrepass } from './depth';
 import { AirFields } from './fields';
-import { MarchTarget } from './march';
+import { MARCH_SCALE, MarchTarget } from './march';
 import { roomsFit, smokeExcess, volumeRooms, withSmoke, type VolumeRooms } from './excess';
 import { solidMask, type SolidMask } from './mask';
 import { Mute, Overlay } from './overlay';
@@ -42,6 +42,8 @@ export interface AirOptions {
 	quality?: QualityTier;
 	/** What the tier asks of the air's look beyond its defaults (`look/quality.ts`). */
 	look?: AirLook;
+	/** Where each streak and puff is born: `Math.random` unless given, which the offline render mode does (`film/`) so a shot comes out the same each time. */
+	random?: () => number;
 }
 
 /**
@@ -52,13 +54,21 @@ export interface AirOptions {
 export interface AirLook {
 	streaks?: StreakLook & { count?: number; pixels?: readonly [number, number] };
 	puffs?: PuffLook;
+	/** The smoke's march steps along each ray, where the tier's own number (`SMOKE_STEPS`) is not enough: the offline render mode asks for more. */
+	smokeSteps?: number;
+	/** The march's size against the canvas, in CSS pixels, where half is not enough. */
+	marchScale?: number;
 }
 
 export interface Air {
 	/** Everything the air draws; the scene holds it. */
 	readonly group: Group;
-	/** Takes the newest volume (null when there is none of the running world) and moves the air on by `dt` real seconds. Returns true while it needs frames to settle. */
-	update(volume: Volume | null, dt: number): boolean;
+	/**
+	 * Takes the newest volume (null when there is none of the running world) and moves the air on by `dt` real seconds. Returns true while
+	 * it needs frames to settle. `at` is the moment the volume was read, s, on the caller's own clock: the page leaves it out and the air
+	 * blends from one read to the next by the wall clock, and the offline render mode gives it, which draws the volume as it is.
+	 */
+	update(volume: Volume | null, dt: number, at?: number): boolean;
 	/** Off, or the quantity the overlay colours the streaks and the haze by, at the view's sensitivity (default 0.5). */
 	setOverlay(kind: OverlayId, options?: { sensitivity?: number }): void;
 	/** The tier's streak count and smoke (puffs on low), and what it asks of the look (`AirLook`). */
@@ -172,13 +182,14 @@ export function createAir(options: AirOptions): Air {
 			puffs.setLook(look.puffs);
 			puffs.mesh.renderOrder = RENDER_ORDER.puffs;
 			group.add(puffs.mesh);
-			if (fields.newest && lastDrawn && world) puffs.births(lastDrawn, world.raster);
+			if (fields.newest && lastDrawn && world) puffs.births(lastDrawn, world.raster, options.random);
 		} else if (!low && puffs) {
 			group.remove(puffs.mesh);
 			puffs.dispose();
 			puffs = null;
 		}
-		smoke.setMaxSteps(low ? 1 : SMOKE_STEPS[tier as 'high' | 'medium']);
+		march.setScale(look.marchScale ?? MARCH_SCALE);
+		smoke.setMaxSteps(low ? 1 : (look.smokeSteps ?? SMOKE_STEPS[tier as 'high' | 'medium']));
 	};
 	setSmokeMode();
 
@@ -245,7 +256,7 @@ export function createAir(options: AirOptions): Air {
 
 	return {
 		group,
-		update(volume, dt) {
+		update(volume, dt, at) {
 			prepared = false;
 			if (options.muted) mute.prepare(options.muted());
 			const running = options.world();
@@ -270,7 +281,7 @@ export function createAir(options: AirOptions): Air {
 				finest = Math.min(volume.sx, volume.sy, volume.sz) * volume.h;
 				overlay.setBox(box, finest);
 			}
-			const now = performance.now() / 1000;
+			const now = at ?? performance.now() / 1000;
 			if (volume !== fields.newest) {
 				// The smoke drawn is the PM2.5 above each Room's average (`excess.ts`): what stands out of the smoke spread through the Room.
 				if (roomsOf !== raster || !roomsFit(rooms, volume)) {
@@ -281,12 +292,13 @@ export function createAir(options: AirOptions): Air {
 				const drawn = withSmoke(volume, excess);
 				const older = fields.newest && fields.newest !== volume ? lastDrawn : null;
 				fields.push(volume, now, excess);
-				streaks.births(volume, raster);
-				puffs?.births(drawn, raster);
+				streaks.births(volume, raster, options.random);
+				puffs?.births(drawn, raster, options.random);
 				smoke.setBounds(smokeBounds(older ? [older, drawn] : [drawn]), box, finest);
 				lastDrawn = drawn;
 			}
-			const blend = fields.tick(now);
+			// With a clock of its own the volume is the air as it was read, not a blend toward it.
+			const blend = fields.tick(at === undefined ? now : Infinity);
 			pending = Math.min(0.1, pending + Math.max(0, dt));
 			// The smoke's detail rides the air as the streaks do, and holds still with them while the clock is paused.
 			smoke.advance(dt);

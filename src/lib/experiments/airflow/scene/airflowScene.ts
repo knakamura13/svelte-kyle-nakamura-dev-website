@@ -1,4 +1,5 @@
 import { PerspectiveCamera, Scene } from 'three';
+import { seeded } from '../film/shot';
 import { disposeTree } from '$lib/experiments/engine/kit';
 import type { Label } from '$lib/experiments/engine/labels';
 import type { DeviceModel } from '../devices/types';
@@ -14,6 +15,7 @@ import { effectiveOpenings } from '../sim/world';
 import { MAX_PINS, type OverlayId, type View } from '../state';
 import { createAir } from './air';
 import { FOV, SimsCamera } from './camera/controls';
+import type { CameraState } from './camera/sims';
 import { openingFor } from './camera/opening';
 import { cameraFromSearch, type ViewFrame } from './camera/sims';
 import { DeviceEditor, type Grab } from './deviceEditor';
@@ -23,7 +25,7 @@ import { AirflowInput } from './input';
 import { Home } from './look/home';
 import { Lighting } from './look/lighting';
 import { Materials } from './look/materials';
-import type { World, WorldHost } from './look/stage';
+import type { FilmControl, World, WorldHost } from './look/stage';
 import { Markers } from './markers';
 import { pointOnPlane, pointOnSurface } from './pick';
 import { Selection, ToolInput, type DragPreview, type SelectionParams } from './selection';
@@ -78,6 +80,15 @@ export interface AirflowSceneParams extends SessionParams, SelectionParams {
 	};
 }
 
+/**
+ * What the offline render mode (`film/`) asks of the world: the grid it runs at, whatever the auto-tuner would pick, and the seed every
+ * random choice of the picture comes from. A world made with it is stepped and drawn by `World.film`, never by the page's frame loop.
+ */
+export interface FilmOptions {
+	cell: number;
+	seed: number;
+}
+
 /** Everything that belongs to one home, so a new plan swaps it as a piece. */
 interface House {
 	plan: HomePlan;
@@ -98,7 +109,7 @@ interface House {
  * snapshot it has. A home or a restart that needs a new world keeps the old air out of the way until the new world's first
  * volume, so the air of one home never shows over another.
  */
-export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, readout: AirflowReadout): World {
+export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, readout: AirflowReadout, film?: FilmOptions): World {
 	const scene = new Scene();
 	const camera = new PerspectiveCamera(FOV, 1, 0.05, 600);
 	const lighting = new Lighting(scene);
@@ -107,7 +118,7 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 	const planOf = (id: string) => params.plans.find((plan) => plan.id === id) ?? params.plans[0];
 
 	// The grid is the device's to say: measured by the tuner, the coarsest on a phone or a small tablet, or exactly what `?cell=0.15` asks for.
-	const backend = chooseBackend({ small: detectSmallDevice(), fixedCell: cellFromSearch(location.search) });
+	const backend = chooseBackend({ small: film ? false : detectSmallDevice(), fixedCell: film ? film.cell : cellFromSearch(location.search) });
 	// The WebGPU device and its kernels start now, while the host compiles the world's shaders, rather than after.
 	backend.warm();
 	const session = new SimulationSession({
@@ -169,7 +180,8 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		muted: () => [house.home.group, devices.group],
 		sun: lighting.sun,
 		quality: host.quality().tier,
-		look: host.quality().air
+		look: host.quality().air,
+		random: film ? seeded(film.seed) : undefined
 	});
 	let overlay: { kind: OverlayId; sensitivity: number } | null = null;
 	const controls = new SimsCamera(
@@ -295,7 +307,36 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		carrying: () => !!params.carry
 	});
 
+	/** The frame being drawn offline: the simulated seconds it moves the air by, and the moment its volume was read, on the film's clock. */
+	let filmFrame: { dt: number; at: number } | null = null;
+	const filming: FilmControl | undefined = film && {
+		async start() {
+			// The session builds its world on its first frame; the film waits for it, a world that failed to build, or the clock.
+			const limit = performance.now() + 120_000;
+			while (!session.world) {
+				if (readout.status === 'error' || readout.status === 'unsupported') throw new Error(readout.note || 'The simulation could not start.');
+				if (performance.now() > limit) throw new Error('The world took too long to build.');
+				session.update(0);
+				await new Promise((resolve) => setTimeout(resolve, 50));
+			}
+			const { raster, backend } = session.world;
+			return { backend: backend.kind, cell: raster.spec.h, cells: backend.fluidCells };
+		},
+		advance({ steps, dt, volume, burst }) {
+			// Smoke is released from a point at the film's moment: the session reads it before the first step.
+			params.emission.active = burst !== null;
+			if (burst) params.emission.strength = burst.strength;
+			session.setEmitPoint(burst ? burst.at : null);
+			return session.stepOffline(steps, dt, { volume });
+		},
+		look(state: CameraState, frame) {
+			filmFrame = frame;
+			controls.jumpTo(state);
+		}
+	};
+
 	return {
+		film: filming,
 		scene,
 		camera,
 		controls,
@@ -341,7 +382,8 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 			const now = performance.now();
 			const real = lastUpdate ? (now - lastUpdate) / 1000 : dt;
 			lastUpdate = now;
-			let moving = session.update(real);
+			// A film steps the session itself (`film.advance`), by the shot's own steps and not by the clock.
+			let moving = film ? false : session.update(real);
 
 			// The camera first, so the walls are cut for where it is now.
 			const turning = controls.update(dt);
@@ -371,7 +413,10 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 			}
 			air.setStreaks(view.tracers);
 			// The streaks move with the air in real time, as the air would carry them; a paused clock holds them where they are.
-			if (air.update(live ? latest.volume : null, params.clock.paused ? 0 : Math.min(real, 0.05))) moving = true;
+			if (film && filmFrame) {
+				// The air moves by the simulated time the frame covers, and the volume is drawn as it was read, on the film's own clock.
+				if (air.update(live ? latest.volume : null, filmFrame.dt, filmFrame.at)) moving = true;
+			} else if (air.update(live ? latest.volume : null, params.clock.paused ? 0 : Math.min(real, 0.05))) moving = true;
 
 			// A device's ring and arrow lie round its feet.
 			devices.update(setup.devices, session.simTime, FLOOR_SYMBOLS, params.selected);

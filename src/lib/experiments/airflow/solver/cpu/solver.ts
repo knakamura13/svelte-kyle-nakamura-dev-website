@@ -146,7 +146,7 @@ export class CpuSolver {
 		this.air = array();
 		this.previousPressure = array();
 		this.startPressure = array();
-		this.pressure = new PressureSolver(this.grid, this.pressureSettings);
+		this.pressure = new PressureSolver(this.grid, config.geometry, this.pressureSettings);
 		this.exterior = emptyExterior(this.grid);
 	}
 
