@@ -1,5 +1,6 @@
 import { SIDE, type Grid, type SideIndex } from '../grid';
 import type { Exterior, Geometry, PressureSettings } from '../types';
+import { COARSE_CORRECTION, multigridLevels, type Cut } from '../multigrid';
 import type { Velocity } from './advect';
 
 /**
@@ -23,10 +24,8 @@ interface Level {
 	nz: number;
 	sx: number;
 	sxy: number;
-	/** How much this level is coarsened per axis to make the next one: 1 or 2. */
-	fx: number;
-	fy: number;
-	fz: number;
+	/** How this level is cut into the cells of the next one, per axis (see `multigridLevels`); absent on the coarsest. */
+	cut?: [Cut, Cut, Cut];
 	/**
 	 * Conductance of every face, m³/s per Pa: the flow a pressure difference between the two cells pushes
 	 * through the face. On a face of the box itself it is the opening's conductance to the outside instead.
@@ -41,12 +40,12 @@ interface Level {
 	res: Float32Array;
 }
 
-function makeLevel(nx: number, ny: number, nz: number, fx = 1, fy = 1, fz = 1): Level {
+function makeLevel(nx: number, ny: number, nz: number): Level {
 	const sx = nx + 1;
 	const sxy = (nx + 1) * (ny + 1);
 	const size = sxy * (nz + 1);
 	const array = () => new Float32Array(size);
-	return { nx, ny, nz, sx, sxy, fx, fy, fz, cx: array(), cy: array(), cz: array(), dg: array(), p: array(), rhs: array(), res: array() };
+	return { nx, ny, nz, sx, sxy, cx: array(), cy: array(), cz: array(), dg: array(), p: array(), rhs: array(), res: array() };
 }
 
 /**
@@ -61,10 +60,11 @@ function makeLevel(nx: number, ny: number, nz: number, fx = 1, fy = 1, fz = 1): 
  * (`FAN_SPIN_UP`). The resulting system is symmetric and, with any opening in the box, positive
  * definite; with none it is singular, and the small shift in the diagonal fixes the constant.
  *
- * The multigrid coarsens by aggregating 2×2×2 cells with piecewise-constant transfer. The coarse operator is the
+ * The multigrid coarsens by aggregating runs of cells along each axis (pairs that never span a wall plane, `multigrid.ts`) with
+ * piecewise-constant transfer, and takes `COARSE_CORRECTION` times the coarse correction. The coarse operator is the
  * Galerkin one, PᵀAP: faces across a coarse interface are summed, and nothing more. Halving an interior face
  * "because the coarse cells are twice as far apart" gives the rediscretised operator, which is wrong for this
- * transfer: the coarse correction came out about twice too large, smooth pressure errors flipped sign every cycle,
+ * transfer (2×2×2 pairs, as it was then): the coarse correction came out about twice too large, smooth pressure errors flipped sign every cycle,
  * and an odd number of cycles fed a sign-flipping pressure into the next step. That ran away on some grids (the
  * one-bedroom plan at 0.15 m with three or five cycles, and not with four or six).
  */
@@ -81,21 +81,12 @@ export class PressureSolver {
 
 	constructor(
 		private readonly grid: Grid,
+		geometry: Geometry,
 		private readonly settings: PressureSettings
 	) {
-		let level = makeLevel(grid.nx, grid.ny, grid.nz);
-		this.levels.push(level);
-		// Every axis with more than one cell is halved, rounding up: an odd count leaves the last coarse cell
-		// covering a single fine cell. Any grid size therefore coarsens all the way down.
-		while (level.nx * level.ny * level.nz > 256) {
-			const fx = level.nx >= 2 ? 2 : 1;
-			const fy = level.ny >= 2 ? 2 : 1;
-			const fz = level.nz >= 2 ? 2 : 1;
-			if (fx * fy * fz === 1) break;
-			level.fx = fx;
-			level.fy = fy;
-			level.fz = fz;
-			level = makeLevel(Math.ceil(level.nx / fx), Math.ceil(level.ny / fy), Math.ceil(level.nz / fz));
+		for (const { nx, ny, nz, cut } of multigridLevels(grid, geometry)) {
+			const level = makeLevel(nx, ny, nz);
+			level.cut = cut;
 			this.levels.push(level);
 		}
 		this.boundaryQ = [0, 1, 2, 3, 4, 5].map((s) => new Float32Array(grid.sideSize(s as SideIndex)));
@@ -254,31 +245,33 @@ export class PressureSolver {
 	 * faces that exist; a coarse face on the far side of the box maps to the fine box face.
 	 */
 	private coarsen(fine: Level, coarse: Level) {
-		const { fx, fy, fz } = fine;
-		const sum = (src: Float32Array, i: number, j: number, k: number, ni: number, nj: number, nk: number, limitX: number, limitY: number, limitZ: number) => {
+		const [cutX, cutY, cutZ] = fine.cut!;
+		// The conductances of the fine faces in a box of fine cells [i0, i1) × [j0, j1) × [k0, k1), which is a plane when one range has width 1.
+		const sum = (src: Float32Array, i0: number, i1: number, j0: number, j1: number, k0: number, k1: number) => {
 			let total = 0;
-			for (let c = k; c < Math.min(k + nk, limitZ); c++)
-				for (let b = j; b < Math.min(j + nj, limitY); b++) for (let a = i; a < Math.min(i + ni, limitX); a++) total += src[a + fine.sx * b + fine.sxy * c];
+			for (let c = k0; c < k1; c++) for (let b = j0; b < j1; b++) for (let a = i0; a < i1; a++) total += src[a + fine.sx * b + fine.sxy * c];
 			return total;
 		};
 		const { sx, sxy } = coarse;
+		// The fine face a coarse face sits on: the first cell of the coarse cell after it, or the box's far face.
+		const at = (cut: Cut, i: number, n: number) => (i < cut.count ? cut.start[i] : n);
 		for (let k = 0; k < coarse.nz; k++)
 			for (let j = 0; j < coarse.ny; j++)
 				for (let i = 0; i <= coarse.nx; i++) {
-					const face = Math.min(i * fx, fine.nx);
-					coarse.cx[i + sx * j + sxy * k] = sum(fine.cx, face, j * fy, k * fz, 1, fy, fz, fine.nx + 1, fine.ny, fine.nz);
+					const f = at(cutX, i, fine.nx);
+					coarse.cx[i + sx * j + sxy * k] = sum(fine.cx, f, f + 1, cutY.start[j], cutY.start[j + 1], cutZ.start[k], cutZ.start[k + 1]);
 				}
 		for (let k = 0; k < coarse.nz; k++)
 			for (let j = 0; j <= coarse.ny; j++)
 				for (let i = 0; i < coarse.nx; i++) {
-					const face = Math.min(j * fy, fine.ny);
-					coarse.cy[i + sx * j + sxy * k] = sum(fine.cy, i * fx, face, k * fz, fx, 1, fz, fine.nx, fine.ny + 1, fine.nz);
+					const f = at(cutY, j, fine.ny);
+					coarse.cy[i + sx * j + sxy * k] = sum(fine.cy, cutX.start[i], cutX.start[i + 1], f, f + 1, cutZ.start[k], cutZ.start[k + 1]);
 				}
 		for (let k = 0; k <= coarse.nz; k++)
 			for (let j = 0; j < coarse.ny; j++)
 				for (let i = 0; i < coarse.nx; i++) {
-					const face = Math.min(k * fz, fine.nz);
-					coarse.cz[i + sx * j + sxy * k] = sum(fine.cz, i * fx, j * fy, face, fx, fy, 1, fine.nx, fine.ny, fine.nz + 1);
+					const f = at(cutZ, k, fine.nz);
+					coarse.cz[i + sx * j + sxy * k] = sum(fine.cz, cutX.start[i], cutX.start[i + 1], cutY.start[j], cutY.start[j + 1], f, f + 1);
 				}
 		coarse.dg.fill(0);
 		this.diagonal(coarse);
@@ -350,20 +343,20 @@ export class PressureSolver {
 		// Restrict: a coarse cell's residual is the sum over the cells it aggregates.
 		next.rhs.fill(0);
 		next.p.fill(0);
-		const { fx, fy, fz } = level;
+		const [mx, my, mz] = level.cut!.map((c) => c.map);
 		for (let k = 0; k < level.nz; k++)
 			for (let j = 0; j < level.ny; j++) {
 				const row = level.sx * j + level.sxy * k;
-				const coarseRow = next.sx * ((j / fy) | 0) + next.sxy * ((k / fz) | 0);
-				for (let i = 0; i < level.nx; i++) next.rhs[((i / fx) | 0) + coarseRow] += level.res[i + row];
+				const coarseRow = next.sx * my[j] + next.sxy * mz[k];
+				for (let i = 0; i < level.nx; i++) next.rhs[mx[i] + coarseRow] += level.res[i + row];
 			}
 		this.vcycle(l + 1);
 		// Prolong the correction, the same on every cell of an aggregate.
 		for (let k = 0; k < level.nz; k++)
 			for (let j = 0; j < level.ny; j++) {
 				const row = level.sx * j + level.sxy * k;
-				const coarseRow = next.sx * ((j / fy) | 0) + next.sxy * ((k / fz) | 0);
-				for (let i = 0; i < level.nx; i++) if (level.dg[i + row] > 0) level.p[i + row] += next.p[((i / fx) | 0) + coarseRow];
+				const coarseRow = next.sx * my[j] + next.sxy * mz[k];
+				for (let i = 0; i < level.nx; i++) if (level.dg[i + row] > 0) level.p[i + row] += COARSE_CORRECTION * next.p[mx[i] + coarseRow];
 			}
 		this.smooth(level, this.settings.post);
 	}

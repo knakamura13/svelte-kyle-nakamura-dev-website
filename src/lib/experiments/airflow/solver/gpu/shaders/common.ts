@@ -40,6 +40,7 @@ export const VEC4 = 'array<vec4<f32>>';
 export const VEC2 = 'array<vec2<f32>>';
 export const F32 = 'array<f32>';
 export const U32 = 'array<u32>';
+export const I32 = 'array<i32>';
 
 /** Threads per workgroup for the kernels that walk the grid. */
 export const WG = 256;

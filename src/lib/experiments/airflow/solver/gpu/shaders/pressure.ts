@@ -1,5 +1,6 @@
-import { DECODE, ENTRY, F32, LINEAR, VEC2, VEC4, read, uniform, write, type KernelSource } from './common';
+import { DECODE, ENTRY, F32, I32, LINEAR, VEC2, VEC4, read, uniform, write, type KernelSource } from './common';
 import { FAN_SPIN_UP } from '../../types';
+import { COARSE_CORRECTION } from '../../multigrid';
 
 /**
  * Kernels for step 5 of cpu/solver.ts, the projection (cpu/pressure.ts). `coef` packs a level's three conductances
@@ -12,6 +13,30 @@ const SHIFT = '1e-7';
 /** cpu/pressure.ts U_REGULAR and STALL. */
 const U_REGULAR = '0.05';
 const STALL = '0.01';
+
+/**
+ * A level's cut into the next level's cells (multigrid.ts `Cut`), packed in `cut`: the first cell of each coarse cell
+ * along x, y and z (the count plus one entries each, the last the level's size), then the coarse cell of each cell
+ * along x, y and z.
+ */
+const CUT = `fn startX(c: i32) -> i32 {
+	return cut[c];
+}
+fn startY(c: i32) -> i32 {
+	return cut[L.cnx + 1 + c];
+}
+fn startZ(c: i32) -> i32 {
+	return cut[L.cnx + L.cny + 2 + c];
+}
+fn mapX(i: i32) -> i32 {
+	return cut[L.cnx + L.cny + L.cnz + 3 + i];
+}
+fn mapY(j: i32) -> i32 {
+	return cut[L.cnx + L.cny + L.cnz + 3 + L.nx + j];
+}
+fn mapZ(k: i32) -> i32 {
+	return cut[L.cnx + L.cny + L.cnz + 3 + L.nx + L.ny + k];
+}`;
 
 /** The diagonal of cell c of a level, and whether the cell is in the system at all (`dg > 0` in the CPU). */
 const DIAGONAL = (coef: string, sx: string, sxy: string) => `fn diagonal(c: i32) -> f32 {
@@ -162,14 +187,14 @@ ${ENTRY} {
 
 /**
  * The operator one level up (cpu/pressure.ts `coarsen`), the Galerkin PᵀAP for the piecewise-constant transfer: a
- * coarse face sums the fine faces across it that exist (an odd fine size leaves the last coarse cell one fine cell
- * wide), and nothing is divided. Halving interior faces (the rediscretised operator) made the coarse correction about
+ * coarse face sums the fine faces across it, and nothing is divided. Halving interior faces (the rediscretised operator) made the coarse correction about
  * twice too large, so smooth errors flipped sign every cycle. The right-hand-side lane is left zero; restriction fills it.
  */
 export const coarsen: KernelSource = {
 	name: 'coarsen',
-	bindings: [uniform('L', 'Level'), read('fine', VEC4), write('coarse', VEC4)],
-	code: `${ENTRY} {
+	bindings: [uniform('L', 'Level'), read('cut', I32), read('fine', VEC4), write('coarse', VEC4)],
+	code: `${CUT}
+${ENTRY} {
 	${LINEAR}
 	let size = L.csxy * (L.cnz + 1);
 	if (id >= size) {
@@ -183,30 +208,30 @@ export const coarsen: KernelSource = {
 	var cy = 0.0;
 	var cz = 0.0;
 	if (J < L.cny && K < L.cnz) {
-		let face = min(I * L.fx, L.nx);
+		let face = startX(I);
 		var total = 0.0;
-		for (var c = K * L.fz; c < min(K * L.fz + L.fz, L.nz); c = c + 1) {
-			for (var b = J * L.fy; b < min(J * L.fy + L.fy, L.ny); b = b + 1) {
+		for (var c = startZ(K); c < startZ(K + 1); c = c + 1) {
+			for (var b = startY(J); b < startY(J + 1); b = b + 1) {
 				total = total + fine[face + L.sx * b + L.sxy * c].x;
 			}
 		}
 		cx = total;
 	}
 	if (I < L.cnx && K < L.cnz) {
-		let face = min(J * L.fy, L.ny);
+		let face = startY(J);
 		var total = 0.0;
-		for (var c = K * L.fz; c < min(K * L.fz + L.fz, L.nz); c = c + 1) {
-			for (var a = I * L.fx; a < min(I * L.fx + L.fx, L.nx); a = a + 1) {
+		for (var c = startZ(K); c < startZ(K + 1); c = c + 1) {
+			for (var a = startX(I); a < startX(I + 1); a = a + 1) {
 				total = total + fine[a + L.sx * face + L.sxy * c].y;
 			}
 		}
 		cy = total;
 	}
 	if (I < L.cnx && J < L.cny) {
-		let face = min(K * L.fz, L.nz);
+		let face = startZ(K);
 		var total = 0.0;
-		for (var b = J * L.fy; b < min(J * L.fy + L.fy, L.ny); b = b + 1) {
-			for (var a = I * L.fx; a < min(I * L.fx + L.fx, L.nx); a = a + 1) {
+		for (var b = startY(J); b < startY(J + 1); b = b + 1) {
+			for (var a = startX(I); a < startX(I + 1); a = a + 1) {
 				total = total + fine[a + L.sx * b + L.sxy * face].z;
 			}
 		}
@@ -306,8 +331,9 @@ fn main(@builtin(local_invocation_index) lid: u32) {
  */
 export const restrict: KernelSource = {
 	name: 'restrict',
-	bindings: [uniform('L', 'Level'), read('coef', VEC4), read('p', F32), write('coarse', VEC4), write('coarseP', F32)],
-	code: `${DIAGONAL('coef', 'L.sx', 'L.sxy')}
+	bindings: [uniform('L', 'Level'), read('cut', I32), read('coef', VEC4), read('p', F32), write('coarse', VEC4), write('coarseP', F32)],
+	code: `${CUT}
+${DIAGONAL('coef', 'L.sx', 'L.sxy')}
 fn residual(i: i32, j: i32, k: i32) -> f32 {
 	let c = i + L.sx * j + L.sxy * k;
 	let d = diagonal(c);
@@ -345,9 +371,9 @@ ${ENTRY} {
 	let J = (id / L.cnx) % L.cny;
 	let K = id / (L.cnx * L.cny);
 	var total = 0.0;
-	for (var k = K * L.fz; k < min(K * L.fz + L.fz, L.nz); k = k + 1) {
-		for (var j = J * L.fy; j < min(J * L.fy + L.fy, L.ny); j = j + 1) {
-			for (var i = I * L.fx; i < min(I * L.fx + L.fx, L.nx); i = i + 1) {
+	for (var k = startZ(K); k < startZ(K + 1); k = k + 1) {
+		for (var j = startY(J); j < startY(J + 1); j = j + 1) {
+			for (var i = startX(I); i < startX(I + 1); i = i + 1) {
 				total = total + residual(i, j, k);
 			}
 		}
@@ -361,8 +387,9 @@ ${ENTRY} {
 /** The coarse correction added to every fine cell in the system (cpu/pressure.ts `vcycle`, prolongation). */
 export const prolong: KernelSource = {
 	name: 'prolong',
-	bindings: [uniform('L', 'Level'), read('coef', VEC4), write('p', F32), read('coarseP', F32)],
-	code: `${DIAGONAL('coef', 'L.sx', 'L.sxy')}
+	bindings: [uniform('L', 'Level'), read('cut', I32), read('coef', VEC4), write('p', F32), read('coarseP', F32)],
+	code: `${CUT}
+${DIAGONAL('coef', 'L.sx', 'L.sxy')}
 ${ENTRY} {
 	${LINEAR}
 	if (id >= L.nx * L.ny * L.nz) {
@@ -373,7 +400,7 @@ ${ENTRY} {
 	let k = id / (L.nx * L.ny);
 	let c = i + L.sx * j + L.sxy * k;
 	if (diagonal(c) > 0.0) {
-		p[c] = p[c] + coarseP[i / L.fx + L.csx * (j / L.fy) + L.csxy * (k / L.fz)];
+		p[c] = p[c] + ${COARSE_CORRECTION.toFixed(6)} * coarseP[mapX(i) + L.csx * mapY(j) + L.csxy * mapZ(k)];
 	}
 }`
 };
