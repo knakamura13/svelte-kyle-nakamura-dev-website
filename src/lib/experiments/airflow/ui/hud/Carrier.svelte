@@ -1,12 +1,14 @@
 <script lang="ts">
 	import { useAirflow } from '../../experience.svelte';
-	import { carryHint, isClick, turnCarried } from './carry';
+	import { FINE_TURN, carryHint, isClick, turnCarried, wheelSteps } from './carry';
+	import { TURN_STEP } from './catalog';
 	import { useHudUi } from './ui.svelte';
 	import { overWorld } from './world';
 
 	/**
 	 * Carrying a device into the Home, and the pointer for the whole HUD. While a device is carried, the ghost follows the pointer over
-	 * the world, a click there puts it down (or the chip says why it cannot go there), R turns it, and Escape or a right click puts it
+	 * the world, a click there puts it down (or the chip says why it cannot go there), the wheel or R turns it (a notch a step, Shift a fine
+	 * step, and a trackpad pinch, a wheel with Ctrl held, still zooms), and Escape or a right click puts it
 	 * back. A drag straight out of a catalog card is the card's to finish (`CatalogDrawer`); a card that was clicked is carried from here.
 	 */
 	const experience = useAirflow();
@@ -68,6 +70,25 @@
 		experience.turnCarry(turnCarried(carry.yaw, experience.drag?.yaw, event.shiftKey ? -1 : 1));
 		event.preventDefault();
 	}
+
+	/** A trackpad's small scrolls, adding up toward the next notch. */
+	let scrolled = 0;
+	// While a device is carried, the wheel over the world turns it and does not zoom the camera: this listens before the world does.
+	$effect(() => {
+		if (!experience.carry) return;
+		scrolled = 0;
+		const wheel = (event: WheelEvent) => {
+			const carry = experience.carry;
+			if (!carry || event.ctrlKey || event.metaKey || !overWorld(event.clientX, event.clientY)) return;
+			event.preventDefault();
+			event.stopPropagation();
+			const { steps, rest } = wheelSteps(scrolled, event);
+			scrolled = rest;
+			if (steps) experience.turnCarry(turnCarried(carry.yaw, experience.drag?.yaw, steps > 0 ? 1 : -1, event.shiftKey ? FINE_TURN : TURN_STEP));
+		};
+		addEventListener('wheel', wheel, { capture: true, passive: false });
+		return () => removeEventListener('wheel', wheel, { capture: true });
+	});
 
 	const hint = $derived(experience.carry ? carryHint(experience.drag, ui.held, !!experience.carry.moving) : null);
 	const name = $derived(experience.carry ? (experience.models.find((m) => m.id === experience.carry!.model)?.name ?? '') : '');

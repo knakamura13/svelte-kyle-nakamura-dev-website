@@ -156,6 +156,7 @@
 	class:phone={ui.phone}
 	data-tool={tool}
 	data-hovered={key(experience.hovered)}
+	data-handle={experience.handle ?? undefined}
 	data-selection={key(experience.selection)}
 	data-menu={experience.menu ? '' : undefined}
 	data-carrying={experience.carry ? '' : undefined}

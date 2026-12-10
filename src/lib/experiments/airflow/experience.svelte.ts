@@ -89,6 +89,8 @@ export class AirflowExperience extends Experience {
 	menu = $state(false);
 	/** What is under the pointer, for its outline and the hover label. */
 	hovered: Target | null = $state(null);
+	/** The ring of the chosen device's rotate gizmo under the pointer, for the cursor and its tooltip (`HoverLabel`). */
+	handle: 'turn' | 'tilt' | null = $state(null);
 	/**
 	 * A device the HUD is carrying: a model from the catalog, or a placed device being moved (`moving`). `yaw` is the bearing the visitor
 	 * turned it to with R, or null while it faces the middle of the home. `drag` says where it would land; a click puts it there.
@@ -404,7 +406,7 @@ export class AirflowExperience extends Experience {
 		this.drag = null;
 		this.menu = false;
 		this.hovered = null;
-		this.announce(`${moving ? 'Moving' : 'Carrying'} the ${model.name}. Click a spot in a room to put it down. R turns it, and Escape puts it back.`);
+		this.announce(`${moving ? 'Moving' : 'Carrying'} the ${model.name}. Click a spot in a room to put it down. The wheel or R turns it, and Escape puts it back.`);
 		this.wake();
 	}
 
@@ -474,6 +476,15 @@ export class AirflowExperience extends Experience {
 		this.selection = target;
 		this.menu = !!target && menu;
 		this.selected = target?.kind === 'device' ? target.id : null;
+		// Another choice has other rings, or none: the pointer is over them only once it moves again.
+		this.handle = null;
+		this.wake();
+	}
+
+	/** The gizmo's ring under the pointer now, or null. */
+	hoverHandle(part: 'turn' | 'tilt' | null) {
+		if (part === this.handle) return;
+		this.handle = part;
 		this.wake();
 	}
 

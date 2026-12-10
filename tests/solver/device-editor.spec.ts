@@ -9,8 +9,8 @@ import type { DeviceState } from '../../src/lib/experiments/airflow/state';
 
 /**
  * The Stage's device editing with a real camera and the real meshes, in Node: three.js needs no graphics context for projection and
- * raycasting. A device is chosen by its symbol or its body, a chosen fan has a turn ring and an aim ball, and a drag of either gives
- * the bearing or tilt the pointer is at, in the solver's degrees.
+ * raycasting. A device is chosen by its symbol or its body, a chosen fan has a level turn ring and an upright aim ring, and a drag of
+ * either gives the bearing or tilt the pointer is at, in the solver's degrees, snapped unless Shift is held.
  */
 const models = new Map(DEVICE_MODELS.map((m) => [m.id, m]));
 const kind = (k: DeviceModel['kind']) => DEVICE_MODELS.find((m) => m.kind === k)!;
@@ -81,7 +81,7 @@ test.describe('choosing and handling a device on the Stage', () => {
 		expect(editor.grabAt(ndcOf(new Vector3(8, 0, 5)), null)).toBeNull();
 	});
 
-	test('a chosen box or pedestal fan has a ring that turns it and a ball that aims it; a purifier and a window fan have neither', () => {
+	test('a chosen box or pedestal fan has a ring that turns it and a ring that aims it; a purifier and a window fan have neither', () => {
 		for (const [model, handles] of [
 			[kind('box-fan'), true],
 			[kind('pedestal-fan'), true],
@@ -128,7 +128,7 @@ test.describe('choosing and handling a device on the Stage', () => {
 		}
 	});
 
-	test('the ball aims the device: its tilt follows the pointer up and down the arc, within the limits', () => {
+	test('the upright ring aims the device: its tilt follows the pointer up and down the ring, within the limits', () => {
 		const fan = kind('box-fan');
 		const state = device(fan, 3, 4, { yaw: 90, tilt: 10 });
 		const { editor, calls } = setup(state);
@@ -152,6 +152,64 @@ test.describe('choosing and handling a device on the Stage', () => {
 		calls.aim.length = 0;
 		editor.dragTo(grab!, ndcOf(onArc(85)), 'move', state);
 		expect(calls.aim[0][1]).toBeLessThanOrEqual(60 + 1e-9);
+	});
+
+	test('the rings snap to 15° and 5°, and go freely with Shift held', () => {
+		const fan = kind('box-fan');
+		const state = device(fan, 3, 4, { yaw: 90, tilt: 0 });
+		const { editor, calls } = setup(state);
+		const head = new Vector3(...headPosition(fan, state));
+		const r = editor.handleRadius;
+		const flat = (bearing: number) => {
+			const b = (bearing * Math.PI) / 180;
+			return head.clone().add(new Vector3(Math.sin(b) * r, 0, -Math.cos(b) * r));
+		};
+		const turn = editor.grabAt(ndcOf(flat(180)), state.id);
+		expect(turn).toEqual({ part: 'turn', id: 'd1' });
+		editor.dragTo(turn!, ndcOf(flat(180)), 'start', state);
+		editor.dragTo(turn!, ndcOf(flat(37)), 'move', state);
+		editor.dragTo(turn!, ndcOf(flat(37)), 'move', state, true);
+		expect(calls.turn[0][1], 'snapped').toBe(30);
+		expect(calls.turn[1][1], 'free').toBeCloseTo(37, 0);
+		editor.dragTo(turn!, ndcOf(flat(37)), 'end', state);
+
+		const upright = (tilt: number) => {
+			const climb = (tilt * Math.PI) / 180;
+			return head.clone().add(new Vector3(Math.cos(climb) * r, Math.sin(climb) * r, 0));
+		};
+		const aim = editor.grabAt(ndcOf(upright(20)), state.id);
+		expect(aim).toEqual({ part: 'tilt', id: 'd1' });
+		editor.dragTo(aim!, ndcOf(upright(20)), 'start', state);
+		editor.dragTo(aim!, ndcOf(upright(32)), 'move', state);
+		editor.dragTo(aim!, ndcOf(upright(32)), 'move', state, true);
+		expect(calls.aim[0][1] % 5, `snapped: ${calls.aim[0][1]}`).toBe(0);
+		expect(Math.abs(calls.aim[0][1] - 30)).toBeLessThanOrEqual(5);
+		expect(Math.abs(calls.aim[1][1] - 32), `free: ${calls.aim[1][1]}`).toBeLessThan(3);
+		expect(calls.aim[1][1] % 5).not.toBe(0);
+	});
+
+	test('each ring takes a press 22 px either side of its line, so its target is at least 44 px across', () => {
+		const fan = kind('box-fan');
+		// The camera is a little east of south of the head (bearing 170°). A fan facing it has its upright ring edge on, a line straight up
+		// the screen through the head; a quarter turn round, at bearing 80°, the level ring is alone.
+		const state = device(fan, 3, 4, { yaw: 170, tilt: 0 });
+		const { editor } = setup(state);
+		const head = new Vector3(...headPosition(fan, state));
+		const r = editor.handleRadius;
+		const side = (80 * Math.PI) / 180;
+		const onLine = ndcOf(head.clone().add(new Vector3(Math.sin(side) * r, 0, -Math.cos(side) * r)));
+		// Pixels of a Stage 600 px high at the camera's 1.5 aspect, to and from normalized device coordinates.
+		const toPx = (ndc: { x: number; y: number }) => ({ x: ndc.x * 450, y: ndc.y * 300 });
+		const toNdc = (p: { x: number; y: number }) => ({ x: p.x / 450, y: p.y / 300 });
+		const line = toPx(onLine);
+		const centre = toPx(ndcOf(head));
+		const length = Math.hypot(line.x - centre.x, line.y - centre.y);
+		const out = { x: (line.x - centre.x) / length, y: (line.y - centre.y) / length };
+		const off = (pixels: number) => toNdc({ x: line.x + out.x * pixels, y: line.y + out.y * pixels });
+		for (const offset of [-20, 20]) expect(editor.handleAt(off(offset), state.id), `${offset} px off the line`).toBe('turn');
+		expect(editor.handleAt(off(30), state.id), '30 px out is past it').toBeNull();
+		expect(editor.handleAt(onLine, null), 'nothing chosen, no rings').toBeNull();
+		expect(editor.handleAt(ndcOf(head.clone().add(new Vector3(0, r, 0))), state.id), 'the top of the upright ring').toBe('tilt');
 	});
 
 	test('dragging the body moves the device by the pointer’s travel across the floor, keeping where it was held', () => {

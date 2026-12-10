@@ -647,6 +647,9 @@ export interface ToolHost {
 	hover(target: Target | null): void;
 	/** Whether a device is being carried from the catalog or moved from its menu. The HUD puts it down on a click; a press here only turns the camera. */
 	carrying?(): boolean;
+	/** The ring of the chosen device's rotate gizmo at a point, and telling the scene which one the pointer is over (null for none). */
+	handleAt?(at: { x: number; y: number }): 'turn' | 'tilt' | null;
+	hoverHandle?(part: 'turn' | 'tilt' | null): void;
 }
 
 interface Press {
@@ -672,6 +675,7 @@ const same = (a: Target | null, b: Target | null) => a === b || (!!a && !!b && a
 export class ToolInput implements SceneInput {
 	private press: Press | null = null;
 	private hovered: Target | null = null;
+	private handle: 'turn' | 'tilt' | null = null;
 
 	constructor(
 		private readonly inner: SceneInput,
@@ -684,6 +688,12 @@ export class ToolInput implements SceneInput {
 
 	key(event: KeyboardEvent) {
 		return this.inner.key?.(event) ?? false;
+	}
+
+	private setHandle(part: 'turn' | 'tilt' | null) {
+		if (part === this.handle) return;
+		this.handle = part;
+		this.host.hoverHandle?.(part);
 	}
 
 	private setHover(target: Target | null) {
@@ -702,6 +712,7 @@ export class ToolInput implements SceneInput {
 	pointer(phase: PointerPhase, event: PointerEvent, ndc: { x: number; y: number }): boolean {
 		if (phase === 'leave') {
 			this.setHover(null);
+			this.setHandle(null);
 			return this.inner.pointer(phase, event, ndc);
 		}
 		if (phase === 'down') return this.down(event, ndc);
@@ -713,8 +724,12 @@ export class ToolInput implements SceneInput {
 			}
 			if (event.pointerType !== 'mouse') return false;
 			const tool = this.host.tool();
-			// What a click would take: anything with Select and Build, a Probe with the Probe tool (whose clicks otherwise pin), nothing while carrying.
-			if (this.host.carrying?.()) this.setHover(null);
+			// What a click would take: a ring of the chosen device's gizmo first, in every tool; then anything with Select and Build, a Probe with the
+			// Probe tool (whose clicks otherwise pin), nothing while carrying.
+			const carrying = !!this.host.carrying?.();
+			const handle = carrying ? null : (this.host.handleAt?.(ndc) ?? null);
+			this.setHandle(handle);
+			if (carrying || handle) this.setHover(null);
 			else this.setHover(tool === 'select' || tool === 'build' ? this.host.pickAt(ndc) : tool === 'probe' ? this.host.pickAt(ndc, ['probe']) : null);
 			// The Probe tool reads the air under the pointer, as the mouse always did.
 			return tool === 'probe' ? this.inner.pointer('move', event, ndc) : false;

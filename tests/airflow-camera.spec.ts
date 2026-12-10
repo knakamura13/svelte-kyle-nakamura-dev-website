@@ -308,3 +308,85 @@ test.describe('the camera’s controls on a touch screen (#111)', () => {
 		await expect(dialog).not.toContainText('Right-drag');
 	});
 });
+
+test.describe('turning a fan (#112)', () => {
+	/** The last thing said to a screen reader. */
+	const said = (page: Page) => live(page).textContent();
+
+	test('the wheel turns a carried fan a step a notch, Shift a fine step, and does not zoom; a pinch still zooms', async ({ page }) => {
+		await open(page);
+		await page.keyboard.press('2');
+		await page.locator(`.card[data-model="${boxFan.id}"]`).click();
+		await expect(hud(page)).toHaveAttribute('data-carrying', '');
+		const at = await emptyFloor(page);
+		await page.mouse.move(at.x + 4, at.y + 4);
+		const zoom = await view(page).getAttribute('data-zoom');
+		await page.mouse.wheel(0, 100);
+		await expect(live(page)).toContainText(`${boxFan.name} faces`);
+		const first = await said(page);
+		await page.mouse.wheel(0, 100);
+		await expect.poll(() => said(page), 'a second notch turns it again').not.toBe(first);
+		await page.mouse.wheel(0, -100);
+		await expect.poll(() => said(page), 'a notch back turns it back').toBe(first);
+		await page.keyboard.down('Shift');
+		await page.mouse.wheel(0, 100);
+		await page.keyboard.up('Shift');
+		await expect.poll(() => said(page), 'Shift turns it a fine step').not.toBe(first);
+		await page.waitForTimeout(300);
+		expect(await view(page).getAttribute('data-zoom'), 'the camera did not zoom').toBe(zoom);
+		await page.keyboard.down('Control');
+		await page.mouse.wheel(0, -60);
+		await page.keyboard.up('Control');
+		await expect.poll(() => view(page).getAttribute('data-zoom'), 'a pinch still zooms').not.toBe(zoom);
+		await page.keyboard.press('Escape');
+		await expect(hud(page)).not.toHaveAttribute('data-carrying', '');
+		// With nothing carried, the wheel zooms again.
+		const after = await view(page).getAttribute('data-zoom');
+		await page.mouse.wheel(0, 200);
+		await expect.poll(() => view(page).getAttribute('data-zoom')).not.toBe(after);
+	});
+
+	test('a placed fan’s turn ring and aim ring turn it, with a pointer, a tooltip, and the Inspector following', async ({ page }) => {
+		await open(page);
+		await placeFan(page);
+		await page.locator('[aria-controls="hud-inspector"]').click();
+		const faces = page.locator('#hud-inspector').getByRole('slider', { name: 'Faces' });
+		const aim = page.locator('#hud-inspector').getByRole('slider', { name: 'Aim' });
+		await expect(faces).toBeVisible();
+
+		/** Moves the mouse over the world until the HUD says it is over this ring, and returns that point. */
+		const ringAt = async (part: 'turn' | 'tilt') => {
+			const box = (await view(page).boundingBox())!;
+			// Steps of 26 px across and 18 down, inside a ring's 44 px band.
+			for (let fy = 0.15; fy <= 0.9; fy += 0.02)
+				for (let fx = 0.1; fx <= 0.75; fx += 0.018) {
+					const x = box.x + box.width * fx;
+					const y = box.y + box.height * fy;
+					await page.mouse.move(x, y);
+					if ((await hud(page).getAttribute('data-handle')) === part) return { x, y };
+				}
+			throw new Error(`No ${part} ring under the pointer.`);
+		};
+
+		const turn = await ringAt('turn');
+		expect(await cursor(page)).toBe('pointer');
+		await expect(page.locator('.label[data-ring]')).toContainText('Turn ring');
+		const facing = await faces.inputValue();
+		await page.mouse.down();
+		await page.mouse.move(turn.x + 50, turn.y - 40, { steps: 8 });
+		await page.mouse.move(turn.x + 80, turn.y - 90, { steps: 8 });
+		await page.mouse.up();
+		await expect.poll(() => faces.inputValue(), 'the Faces slider follows the turn ring').not.toBe(facing);
+		expect(Number(await faces.inputValue()) % 15, 'the turn snaps to 15°').toBe(0);
+
+		const tilt = await ringAt('tilt');
+		await expect(page.locator('.label[data-ring]')).toContainText('Aim ring');
+		const aimed = await aim.inputValue();
+		await page.mouse.down();
+		await page.mouse.move(tilt.x, tilt.y - 30, { steps: 8 });
+		await page.mouse.move(tilt.x + 10, tilt.y - 60, { steps: 8 });
+		await page.mouse.up();
+		await expect.poll(() => aim.inputValue(), 'the Aim slider follows the aim ring').not.toBe(aimed);
+		expect(Number(await aim.inputValue()) % 5, 'the aim snaps to 5°').toBe(0);
+	});
+});

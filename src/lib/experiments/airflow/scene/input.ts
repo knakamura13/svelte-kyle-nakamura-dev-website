@@ -47,8 +47,8 @@ export interface InputHost {
 	 * probe or the camera. The input holds what this returns and hands it back to `dragGrab`; it does not look inside.
 	 */
 	grab?(at: { x: number; y: number }): unknown;
-	/** Follows a held grab: 'start' on the press, 'move' while it is held, 'end' when it lifts or is dropped. */
-	dragGrab?(grab: unknown, at: { x: number; y: number }, phase: 'start' | 'move' | 'end'): void;
+	/** Follows a held grab: 'start' on the press, 'move' while it is held, 'end' when it lifts or is dropped. `free`: Shift is held, so a ring does not snap. */
+	dragGrab?(grab: unknown, at: { x: number; y: number }, phase: 'start' | 'move' | 'end', free?: boolean): void;
 	/**
 	 * For a screen reader, which sees nothing of the cursor: where an arrow key moved the keyboard's cursor and what it reads there, and
 	 * why Enter there did nothing (`refused`: no air under it, or no reading yet). The scene puts both in words (`probeWords.ts`) and
@@ -133,7 +133,7 @@ export class AirflowInput implements SceneInput {
 			if (phase === 'up') {
 				this.held = null;
 				this.host.dragGrab?.(held.grab, ndc, 'end');
-			} else this.host.dragGrab?.(held.grab, ndc, 'move');
+			} else this.host.dragGrab?.(held.grab, ndc, 'move', event.shiftKey);
 			return false;
 		}
 		const press = this.press?.id === event.pointerId ? this.press : null;

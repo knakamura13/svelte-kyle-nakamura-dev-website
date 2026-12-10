@@ -63,6 +63,8 @@ export interface AirflowSceneParams extends SessionParams, SelectionParams {
 	selected: string | null;
 	drag: DragPreview | null;
 	selectDevice(id: string | null): void;
+	/** The ring of the chosen device's gizmo under the pointer, for the cursor and its tooltip. */
+	hoverHandle(part: 'turn' | 'tilt' | null): void;
 	/** Moves a placed device to where the pointer took it, turns it to face a bearing, aims it up or down. Each says what it did, politely, once the visitor stops. */
 	moveDevice(id: string, x: number, z: number): string | null;
 	turnDevice(id: string, yaw: number): void;
@@ -270,9 +272,9 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		cursorMoved: (point, reading) => params.announce(describeCursor(roomAt(house.plan, point.x, point.z)?.name ?? null, point, reading, params.view.units)),
 		refused: (action, point, reading) => params.announce(describeRefusal(action, roomAt(house.plan, point.x, point.z)?.name ?? null, reading)),
 		grab: (at) => editor.grabAt(at, params.selected),
-		dragGrab: (grab, at, phase) => {
+		dragGrab: (grab, at, phase, free) => {
 			const held = grab as Grab;
-			editor.dragTo(held, at, phase, params.setup.devices.find((d) => d.id === held.id));
+			editor.dragTo(held, at, phase, params.setup.devices.find((d) => d.id === held.id), free);
 		}
 	});
 
@@ -285,6 +287,11 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		},
 		select: (target, menu) => params.select(target, menu),
 		hover: (target) => params.hover(target),
+		handleAt: (at) => editor.handleAt(at, params.selected),
+		hoverHandle: (part) => {
+			editor.setHover(part);
+			params.hoverHandle(part);
+		},
 		carrying: () => !!params.carry
 	});
 
