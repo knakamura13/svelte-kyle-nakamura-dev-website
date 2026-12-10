@@ -170,14 +170,22 @@ async function turbulenceParity(seed: number) {
 }
 
 /** Assembly, the V-cycles, the mean removal and the projection, on a random (divergent) field in a closed box. */
-async function pressureParity(seed: number, nx: number, ny: number, nz: number) {
+async function pressureParity(seed: number, nx: number, ny: number, nz: number, walls = false) {
 	const config = boxConfig(nx, ny, nz, 0.1, 1.5e-5);
 	const grid = new Grid(config.grid);
+	if (walls) {
+		// Two walls with a doorway each, on planes that are odd cell counts from the box's corner, so the multigrid's cuts follow them and have runs of one, two and three cells.
+		const { au, aw } = config.geometry;
+		for (let k = 0; k < nz; k++)
+			for (let j = 0; j < ny; j++) if (j < ny - 6) au[9 + grid.sx * j + grid.sxy * k] = 0;
+		for (let j = 0; j < ny; j++)
+			for (let i = 0; i < nx; i++) if (i < nx - 7) aw[i + grid.sx * j + grid.sxy * 5] = 0;
+	}
 	const dt = 0.05;
 	const half = dt / 2;
 	const input = randomVelocity(grid, config, seed);
 	const cpuVel = copy(input);
-	const pressure = new PressureSolver(grid, { ...DEFAULT_PRESSURE });
+	const pressure = new PressureSolver(grid, config.geometry, { ...DEFAULT_PRESSURE });
 	pressure.assemble(half, dt / (dt + FAN_SPIN_UP), config.fluid.rho, config.fluid.cd, config.geometry, emptyExterior(grid), new Float32Array(6), cpuVel);
 	pressure.solve();
 	pressure.project(half, config.fluid.rho, config.geometry, cpuVel);

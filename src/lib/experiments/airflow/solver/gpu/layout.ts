@@ -146,16 +146,12 @@ export const LEVEL = new UniformLayout('Level', [
 	i('sx'),
 	i('sxy'),
 	i('colour'),
-	i('fx'),
-	i('fy'),
-	i('fz'),
 	i('cnx'),
 	i('cny'),
 	i('cnz'),
 	i('csx'),
 	i('csxy'),
-	i('sweeps'),
-	i('pad0')
+	i('sweeps')
 ]);
 
 /** One side of the box for the exterior-opening kernel: face index = base + strideA·a + strideB·b, the cell is `shift` before it. `gust`, Pa, is added outside every opening on the side. */

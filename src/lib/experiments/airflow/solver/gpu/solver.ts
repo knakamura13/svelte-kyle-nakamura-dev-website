@@ -15,6 +15,7 @@ import {
 	type Turbulence
 } from '../types';
 import type { FaceUpdate } from '../backend';
+import { COARSEST_CELLS, multigridLevels } from '../multigrid';
 import { volumeCells, volumeSpec, type VolumeSpec } from '../volume';
 import type { GpuContext } from './context';
 import { GpuSolverError } from './errors';
@@ -50,32 +51,12 @@ export interface Level {
 	/** Padded size and cell count. */
 	size: number;
 	cells: number;
-	/** Coarsening factor per axis to the next level (1 on the last). */
-	fx: number;
-	fy: number;
-	fz: number;
+	/** How the level is cut into the next one's cells (the `Cut`s of multigrid.ts packed as the pressure kernels read them: starts, then maps, per axis); a dummy on the last level. */
+	cut: GpuBuffer;
 	coef: GpuBuffer;
 	p: GpuBuffer;
 	/** Level uniforms with colour 0 and 1. */
 	uniforms: [GpuBuffer, GpuBuffer];
-}
-
-/** The multigrid levels of cpu/pressure.ts: every axis with two or more cells halves, rounding up, until 256 cells or fewer remain. */
-export function multigridLevels(nx: number, ny: number, nz: number) {
-	const levels = [{ nx, ny, nz, fx: 1, fy: 1, fz: 1 }];
-	let level = levels[0];
-	while (level.nx * level.ny * level.nz > 256) {
-		const fx = level.nx >= 2 ? 2 : 1;
-		const fy = level.ny >= 2 ? 2 : 1;
-		const fz = level.nz >= 2 ? 2 : 1;
-		if (fx * fy * fz === 1) break;
-		level.fx = fx;
-		level.fy = fy;
-		level.fz = fz;
-		level = { nx: Math.ceil(level.nx / fx), ny: Math.ceil(level.ny / fy), nz: Math.ceil(level.nz / fz), fx: 1, fy: 1, fz: 1 };
-		levels.push(level);
-	}
-	return levels;
 }
 
 /** Bytes of device memory a grid needs, for the auto-tuner's memory cap and the Physics panel. */
@@ -83,7 +64,11 @@ export function gpuMemoryEstimate(spec: { nx: number; ny: number; nz: number }) 
 	const size = (spec.nx + 1) * (spec.ny + 1) * (spec.nz + 1);
 	// Four velocity sets (vec4), geometry (vec4), two scalar sets and the source/sink rates (vec2), eddy viscosity and the two start pressures.
 	let bytes = size * (4 * 16 + 16 + 3 * 8 + 3 * 4);
-	for (const level of multigridLevels(spec.nx, spec.ny, spec.nz)) bytes += (level.nx + 1) * (level.ny + 1) * (level.nz + 1) * 20;
+	// The pressure levels: each halves every axis (the real ones differ by a cell or two where walls stop a pair, which is far under the estimate's margin).
+	for (let nx = spec.nx, ny = spec.ny, nz = spec.nz; ; nx = Math.ceil(nx / 2), ny = Math.ceil(ny / 2), nz = Math.ceil(nz / 2)) {
+		bytes += (nx + 1) * (ny + 1) * (nz + 1) * 20;
+		if (nx * ny * nz <= COARSEST_CELLS || nx * ny * nz === 1) break;
+	}
 	// Reduction partials, places, slice output and the volume snapshot's: small next to the fields.
 	bytes += Math.ceil(size / WG) * 64 + spec.nx * spec.ny * spec.nz * 4 + spec.nx * spec.nz * 32 + 24 * volumeCells(volumeSpec({ ...spec, h: 1 }));
 	return bytes;
@@ -367,12 +352,16 @@ export class GpuSolver {
 		this.prevP = this.storage('prevP', 4 * size);
 		this.startP = this.storage('startP', 4 * size);
 
-		this.levels = multigridLevels(nx, ny, nz).map((dims) => {
+		this.levels = multigridLevels(this.grid, this.geometry).map(({ cut, ...dims }) => {
 			const sx = dims.nx + 1;
 			const sxy = (dims.nx + 1) * (dims.ny + 1);
 			const levelSize = sxy * (dims.nz + 1);
+			const packed = cut ? Int32Array.from(cut.flatMap((axis) => [...axis.start]).concat(cut.flatMap((axis) => [...axis.map]))) : new Int32Array(4);
+			const cutBuffer = this.storage('cut', 4 * packed.length);
+			device.queue.writeBuffer(cutBuffer, 0, packed);
 			return {
 				...dims,
+				cut: cutBuffer,
 				sx,
 				sxy,
 				size: levelSize,
@@ -392,9 +381,6 @@ export class GpuSolver {
 					.set('sx', level.sx)
 					.set('sxy', level.sxy)
 					.set('colour', colour)
-					.set('fx', level.fx)
-					.set('fy', level.fy)
-					.set('fz', level.fz)
 					.set('cnx', coarse.nx)
 					.set('cny', coarse.ny)
 					.set('cnz', coarse.nz)
@@ -730,7 +716,7 @@ export class GpuSolver {
 		for (let l = 0; l + 1 < this.levels.length; l++) {
 			const level = this.levels[l];
 			const coarse = this.levels[l + 1];
-			this.run(pass, 'coarsen', { L: level.uniforms[0], fine: level.coef, coarse: coarse.coef }, this.groups(coarse.size));
+			this.run(pass, 'coarsen', { L: level.uniforms[0], cut: level.cut, fine: level.coef, coarse: coarse.coef }, this.groups(coarse.size));
 		}
 	}
 
@@ -755,9 +741,9 @@ export class GpuSolver {
 		}
 		const coarse = this.levels[l + 1];
 		this.smooth(pass, l, this.pressureSettings.pre);
-		this.run(pass, 'restrict', { L: level.uniforms[0], coef: level.coef, p: level.p, coarse: coarse.coef, coarseP: coarse.p }, this.groups(coarse.cells));
+		this.run(pass, 'restrict', { L: level.uniforms[0], cut: level.cut, coef: level.coef, p: level.p, coarse: coarse.coef, coarseP: coarse.p }, this.groups(coarse.cells));
 		this.vcycle(pass, l + 1);
-		this.run(pass, 'prolong', { L: level.uniforms[0], coef: level.coef, p: level.p, coarseP: coarse.p }, this.groups(level.cells));
+		this.run(pass, 'prolong', { L: level.uniforms[0], cut: level.cut, coef: level.coef, p: level.p, coarseP: coarse.p }, this.groups(level.cells));
 		this.smooth(pass, l, this.pressureSettings.post);
 	}
 
