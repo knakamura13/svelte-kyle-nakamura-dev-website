@@ -31,6 +31,14 @@ test('diffuse matches cpu/diffuse.ts on a random field', async () => {
 	}
 });
 
+test('the grid-scale damping matches cpu/diffuse.ts dampGridScale on a random field, with a moving lid', async () => {
+	for (const seed of [1, 2]) {
+		const c = await call<Comparison>(page, 'dampParity', seed);
+		report(`damping seed ${seed}`, c);
+		expect(c.rel).toBeLessThan(TOLERANCE);
+	}
+});
+
 test('advection matches cpu/advect.ts, semi-Lagrangian and MacCormack', async () => {
 	for (const maccormack of [false, true]) {
 		const c = await call<Comparison>(page, 'advectParity', 3, maccormack);

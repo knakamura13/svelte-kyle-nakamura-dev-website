@@ -19,7 +19,7 @@ import {
 	type Turbulence
 } from '../types';
 import { advectVelocity, type Velocity } from './advect';
-import { diffuseVelocity } from './diffuse';
+import { dampGridScale, diffuseVelocity } from './diffuse';
 import { applyBuoyancy, applyFans, applyPressureGradient, fanAcceleration } from './forces';
 import { PressureSolver } from './pressure';
 import { diffusivities, emptyTally, maxCfl, returnDrawn, stepScalar, type Purifier, type ScalarSpec } from './scalars';
@@ -65,6 +65,9 @@ export class CpuSolver {
 	readonly fluid: FluidProperties;
 	readonly geometry: Geometry;
 	readonly sides: SideConditions;
+	/** The same sides with every wall at rest, for the grid-scale damping's second difference. */
+	private readonly stillSides: SideConditions;
+	private readonly noViscosity: Float32Array;
 	readonly turbulence: Turbulence;
 	readonly advection: Advection;
 	readonly pressureSettings: PressureSettings;
@@ -121,6 +124,7 @@ export class CpuSolver {
 		this.fluid = config.fluid;
 		this.geometry = config.geometry;
 		this.sides = sideConditions(config.sides);
+		this.stillSides = this.sides.map((side) => ({ slip: side.slip })) as SideConditions;
 		this.turbulence = config.turbulence ?? 'shear-length';
 		this.advection = config.advection ?? 'maccormack';
 		this.pressureSettings = { ...DEFAULT_PRESSURE, ...config.pressure };
@@ -133,6 +137,7 @@ export class CpuSolver {
 		this.quantity = velocity(size);
 		const array = () => new Float32Array(size);
 		this.nut = array();
+		this.noViscosity = array();
 		this.theta = array();
 		this.c = array();
 		this.thetaNext = array();
@@ -254,6 +259,9 @@ export class CpuSolver {
 			diffuseVelocity(grid, geometry, this.sides, fluid.nu, this.nut, dt / substeps, this.vel, this.next);
 			[this.vel, this.next] = [this.next, this.vel];
 		}
+
+		// 4b. The grid-scale damping, before the projection so that what it leaves divergent is projected away.
+		dampGridScale(grid, geometry, this.sides, this.stillSides, this.noViscosity, dt, this.vel, this.pred, this.next);
 
 		// 5. Projection, which also makes the air a purifier draws in vanish and the air it blows out appear.
 		// The pressure takes the second half of the step (the first half was applied before advection).

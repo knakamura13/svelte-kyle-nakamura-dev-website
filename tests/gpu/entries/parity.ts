@@ -9,7 +9,7 @@ import { PressureSolver } from '$lib/experiments/airflow/solver/cpu/pressure';
 import { eddyViscosity } from '$lib/experiments/airflow/solver/cpu/turbulence';
 import { extractSlice, roomStats, samplePoints } from '$lib/experiments/airflow/solver/cpu/readouts';
 import { maxCfl } from '$lib/experiments/airflow/solver/cpu/scalars';
-import { diffuseVelocity } from '$lib/experiments/airflow/solver/cpu/diffuse';
+import { dampGridScale, diffuseVelocity } from '$lib/experiments/airflow/solver/cpu/diffuse';
 import { advectVelocity, type Velocity } from '$lib/experiments/airflow/solver/cpu/advect';
 import { boxGeometry } from '$lib/experiments/airflow/solver/geometry';
 import { rasterizeFan } from '$lib/experiments/airflow/solver/fan';
@@ -129,6 +129,27 @@ async function diffuseParity(seed: number) {
 	solver.device.queue.writeBuffer(solver.next, 0, packed);
 	solver.writeStep(dt, 1, 1);
 	await runPass(solver, (pass) => solver.diffuse(pass, 1));
+	const gpu = await gpuVelocity(solver);
+	solver.dispose();
+	return compare({ u: [gpu.u, cpuOut.u], v: [gpu.v, cpuOut.v], w: [gpu.w, cpuOut.w] });
+}
+
+/** The grid-scale damping of a random field, in a box whose lid moves (the second difference takes the walls at rest). */
+async function dampParity(seed: number) {
+	const config = boxConfig(12, 10, 8, 0.1, 0.1);
+	const sides = sideConditions([{ slip: 'no-slip' }, { slip: 'free-slip' }, { slip: 'no-slip', velocity: [1, 0, 0] }]);
+	const grid = new Grid(config.grid);
+	const dt = 0.05;
+	const input = randomVelocity(grid, config, seed);
+	const cpuOut = copy(input);
+	const still = sideConditions(sides.map((side) => ({ slip: side.slip })));
+	dampGridScale(grid, config.geometry, sides, still, new Float32Array(grid.size), dt, cpuOut, copy(input), copy(input));
+	const solver = await GpuSolver.create(await context(), { ...config, sides });
+	const packed = packVelocity(input.u, input.v, input.w);
+	solver.device.queue.writeBuffer(solver.vel, 0, packed);
+	solver.device.queue.writeBuffer(solver.next, 0, packed);
+	solver.writeStep(dt, 1, 1);
+	await runPass(solver, (pass) => solver.damp(pass));
 	const gpu = await gpuVelocity(solver);
 	solver.dispose();
 	return compare({ u: [gpu.u, cpuOut.u], v: [gpu.v, cpuOut.v], w: [gpu.w, cpuOut.w] });
@@ -764,5 +785,5 @@ async function stepTime(nx: number, ny: number, nz: number, steps: number) {
 	return { cells: nx * ny * nz, ms };
 }
 
-(window as any).parity = { diffuseParity, advectParity, turbulenceParity, pressureParity, cavityParity, heatedParity, devicesParity, lockstepParity, readoutParity, faceUpdateParity, measureParity, roomsParity, particlesSanity, profiledStep, stepTime };
+(window as any).parity = { diffuseParity, dampParity, advectParity, turbulenceParity, pressureParity, cavityParity, heatedParity, devicesParity, lockstepParity, readoutParity, faceUpdateParity, measureParity, roomsParity, particlesSanity, profiledStep, stepTime };
 (window as any).harnessReady = true;

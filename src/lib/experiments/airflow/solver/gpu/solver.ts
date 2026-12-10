@@ -1,6 +1,7 @@
 import { Grid, SIDE, type SideIndex } from '../grid';
 import {
 	DEFAULT_PRESSURE,
+	gridScaleDamping,
 	sideConditions,
 	type Advection,
 	type Emitter,
@@ -643,6 +644,7 @@ export class GpuSolver {
 			.set('kcond', (grid.h * half) / fluid.rho)
 			.set('dtau', dt / scalarSubsteps)
 			.set('half', half)
+			.set('kdamp', gridScaleDamping(dt))
 			.set('slot', slot);
 		this.device.queue.writeBuffer(this.step, 0, w.data);
 	}
@@ -702,6 +704,13 @@ export class GpuSolver {
 			this.run(pass, 'diffuse', { C: this.consts, S: this.step, vel: this.vel, geo: this.geo, nut: this.nut, out: this.next }, this.cellGroups);
 			this.swapVelocity();
 		}
+	}
+
+	/** 4b. The grid-scale damping (cpu/diffuse.ts `dampGridScale`): L u into `pred`, then u − ε L(L u). */
+	damp(pass: GpuComputePassEncoder) {
+		this.run(pass, 'laplacian', { C: this.consts, vel: this.vel, geo: this.geo, out: this.pred }, this.cellGroups);
+		this.run(pass, 'dampGrid', { C: this.consts, S: this.step, vel: this.pred, base: this.vel, geo: this.geo, out: this.next }, this.cellGroups);
+		this.swapVelocity();
 	}
 
 	/** 5a. The pressure system: conductances and right-hand side (with the air purifiers draw in and blow out), exterior openings side by side, coarse operators. */
@@ -801,7 +810,13 @@ export class GpuSolver {
 			['turbulence', (pass) => this.turbulence(pass)],
 			['forces', (pass) => this.forcesBefore(pass)],
 			['advection', (pass) => (this.advect(pass), this.forcesAfter(pass))],
-			['diffusion', (pass) => this.diffuse(pass, diffusion)],
+			[
+				'diffusion',
+				(pass) => {
+					this.diffuse(pass, diffusion);
+					this.damp(pass);
+				}
+			],
 			['assembly', (pass) => this.assemble(pass)],
 			['multigrid', (pass) => this.solve(pass)],
 			['projection', (pass) => this.project(pass)],

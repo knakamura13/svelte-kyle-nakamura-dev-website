@@ -255,17 +255,25 @@ export interface SolverConfig {
 export const DEFAULT_PRESSURE: PressureSettings = { cycles: 3, pre: 2, post: 2, coarse: 24 };
 
 /**
- * How far the MacCormack correction of the velocity advection may move a value away from the semi-Lagrangian one, as a
- * share of the way to the extremes of the eight values it was interpolated from: 1 is the plain clamp of Selle et al.
- * (2008), and a smaller share bounds the correction more tightly. The correction restores what the semi-Lagrangian step
- * smears, but on noise at the scale of the grid (waves two or three cells long) its estimate of the error is large and
- * wrong, and with the plain clamp it feeds that noise: in a sealed, isothermal room whose fan had stopped, the kinetic
- * energy fell and then grew back to more than the running fan had given it, 97 % of it at the grid scale, which showed as
- * an even blotchy circulation that nothing drove (`tests/solver/decay.spec.ts`). At 0.6 the room comes to rest, and the
- * benchmarks that are smooth flows (the cavities, the particulate decay) are unchanged to a few thousandths; a jet loses
- * a little more than before. Both backends read this: `cpu/advect.ts` and `gpu/shaders/flow.ts`.
+ * How fast the velocity's shortest waves die, per second: the shortest wave the grid holds (a checkerboard, two cells long in
+ * all three directions) loses this share of its amplitude each second, and longer waves lose far less (the damping is a
+ * biharmonic filter, so a wave along one axis four cells long loses about 2 % a second and one eight cells long 0.1 %, and a jet
+ * or a room's circulation none to speak of). The MacCormack advection (Selle et al. 2008) restores what the semi-Lagrangian
+ * step smears, but on noise two or three cells long its estimate of the error is large and wrong, and it feeds that noise: in a
+ * sealed, isothermal room whose fan had stopped, the kinetic energy fell and then grew back to more than the running fan had
+ * given it, 97 % of it at the grid scale, which showed as an even blotchy circulation that nothing drove
+ * (`tests/solver/decay.spec.ts`). The correction used to be bounded to 0.6 of the way to the extremes of its stencil, which
+ * stopped the regrowth by an empirical choice. Now the correction has the plain clamp of the paper and this filter takes the
+ * grid-scale noise out where it lives. Measured on the closed room at cell sizes of 0.2 and 0.1 m and steps of 1/20 and 1/60 s,
+ * a rate of 0.5 stops the regrowth in every case, leaves the running fan's energy where the bound left it, and leaves 3 to 20 %
+ * of the energy at the grid scale against 58 % with the bound. Both backends read this: `cpu/diffuse.ts` and `gpu/shaders/flow.ts`.
  */
-export const ADVECTION_LIMIT = 0.6;
+export const GRID_SCALE_DAMPING = 0.5;
+
+/** The filter's strength for a step of `dt`: the biharmonic operator of `dampGridScale` has its largest eigenvalue, 144, on the checkerboard. */
+export function gridScaleDamping(dt: number) {
+	return (GRID_SCALE_DAMPING * dt) / 144;
+}
 
 /**
  * About how long a fan takes to change how hard it pushes, s: each step its push eases toward what its curve asks for at the flow it

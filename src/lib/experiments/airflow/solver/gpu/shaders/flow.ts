@@ -1,4 +1,4 @@
-import { ADVECTION_LIMIT, FAN_SPIN_UP } from '../../types';
+import { FAN_SPIN_UP } from '../../types';
 import { AXIS, DECODE, ENTRY, F32, LIMITS, LINEAR, U32, VEC4, read, sampler, treeReduce, uniform, write, type KernelSource } from './common';
 
 /** Kernels for steps 1 to 4 of cpu/solver.ts: eddy viscosity, the force half-steps, advection and diffusion. */
@@ -307,9 +307,8 @@ ${ENTRY} {
 };
 
 /**
- * Second pass: advect the first pass's result forward again, halve the round trip's error, and bound the result to a
- * share `ADVECTION_LIMIT` of the way from the semi-Lagrangian value to the extremes of the eight values the departure
- * point was interpolated from (Selle et al. 2008), as cpu/advect.ts does.
+ * Second pass: advect the first pass's result forward again, halve the round trip's error, and clamp the result to the
+ * extremes of the eight values the departure point was interpolated from (Selle et al. 2008), as cpu/advect.ts does.
  */
 export const advectCorrect: KernelSource = {
 	name: 'advectCorrect',
@@ -326,9 +325,7 @@ ${sampler('predW', 'pred', 'z', LIMITS.z)}
 ${BACKTRACE}
 fn corrected(back: vec3<f32>, here: f32, forward: f32) -> f32 {
 	let value = back.x + 0.5 * (here - forward);
-	let ceiling = back.x + ${ADVECTION_LIMIT.toFixed(6)} * (back.z - back.x);
-	let floor = back.x - ${ADVECTION_LIMIT.toFixed(6)} * (back.x - back.y);
-	return select(select(value, ceiling, value > ceiling), floor, value < floor);
+	return clamp(value, back.y, back.z);
 }
 ${ENTRY} {
 	${LINEAR}
@@ -356,12 +353,25 @@ ${ENTRY} {
 };
 
 /**
- * cpu/diffuse.ts `diffuseVelocity`: one explicit substep of ∇·(ν_eff ∇u) for all three components of an index.
+ * What differs between the kernels that apply the diffusion stencil of cpu/diffuse.ts to all three components of an index:
+ * the viscosity (`nu`, and `nut(index)` for the eddy part), whether the walls hold their own velocity or are at rest
+ * (`still`), what a box side's face keeps (`edge`) and what a face becomes from the stencil's sum `inc` (`done`).
  * `C.side[s]` is (free-slip, wall velocity) for side s, which sets a wall's ghost value.
  */
-export const diffuse: KernelSource = {
-	name: 'diffuse',
-	bindings: [uniform('C', 'Consts'), uniform('S', 'Step'), read('vel', VEC4), read('geo', VEC4), read('nut', F32), write('out', VEC4)],
+interface Stencil {
+	name: string;
+	bindings: KernelSource['bindings'];
+	nu: string;
+	nut: (index: string) => string;
+	still: boolean;
+	edge: (component: string) => string;
+	done: (component: string, inc: string) => string;
+}
+
+function stencilKernel(o: Stencil): KernelSource {
+	return {
+	name: o.name,
+	bindings: o.bindings,
 	code: `${DECODE}
 fn ghost(side: i32, component: i32, value: f32) -> f32 {
 	let condition = C.side[side];
@@ -374,7 +384,7 @@ fn ghost(side: i32, component: i32, value: f32) -> f32 {
 	} else if (component == 2) {
 		wall = condition.w;
 	}
-	return 2.0 * wall - value;
+	return 2.0 * ${o.still ? '0.0' : 'wall'} - value;
 }
 // One tangential axis of a face: neighbours across open faces, a part-open face blending the neighbour with the
 // centre's mirror image by its open fraction, a box side giving its ghost. openLo/openHi are the open fractions of the
@@ -409,15 +419,14 @@ ${ENTRY} {
 	let here = vel[f];
 	let g = geo[f];
 	var result = vec4<f32>(0.0);
-	let kd = S.kdiff;
 	// u: normal axis x, tangential y then z.
 	if (j < C.ny && k < C.nz && g.x > 0.0) {
 		if (i == 0 || i == C.nx) {
-			result.x = here.x;
+			result.x = ${o.edge('x')};
 		} else {
 			let lo = f - 1;
 			let centre = here.x;
-			let faceNu = C.nu + 0.5 * (nut[lo] + nut[f]);
+			let faceNu = ${o.nu} + 0.5 * (${o.nut('lo')} + ${o.nut('f')});
 			var plusY = 0.0;
 			var minusY = 0.0;
 			var plusZ = 0.0;
@@ -434,20 +443,20 @@ ${ENTRY} {
 			if (k > 0) {
 				minusZ = vel[f - C.sxy].x;
 			}
-			let normal = (C.nu + nut[f]) * (vel[f + 1].x - centre) - (C.nu + nut[lo]) * (centre - vel[f - 1].x);
+			let normal = (${o.nu} + ${o.nut('f')}) * (vel[f + 1].x - centre) - (${o.nu} + ${o.nut('lo')}) * (centre - vel[f - 1].x);
 			let around = tangential(centre, minusY, plusY, geo[lo].y, g.y, geo[lo + C.sx].y, geo[f + C.sx].y, j, C.ny, 2, 0) +
 				tangential(centre, minusZ, plusZ, geo[lo].z, g.z, geo[lo + C.sxy].z, geo[f + C.sxy].z, k, C.nz, 4, 0);
-			result.x = centre + kd * (normal + faceNu * around);
+			result.x = ${o.done('x', '(normal + faceNu * around)')};
 		}
 	}
 	// v: normal axis y, tangential z then x.
 	if (i < C.nx && k < C.nz && g.y > 0.0) {
 		if (j == 0 || j == C.ny) {
-			result.y = here.y;
+			result.y = ${o.edge('y')};
 		} else {
 			let lo = f - C.sx;
 			let centre = here.y;
-			let faceNu = C.nu + 0.5 * (nut[lo] + nut[f]);
+			let faceNu = ${o.nu} + 0.5 * (${o.nut('lo')} + ${o.nut('f')});
 			var plusZ = 0.0;
 			var minusZ = 0.0;
 			var plusX = 0.0;
@@ -464,20 +473,20 @@ ${ENTRY} {
 			if (i > 0) {
 				minusX = vel[f - 1].y;
 			}
-			let normal = (C.nu + nut[f]) * (vel[f + C.sx].y - centre) - (C.nu + nut[lo]) * (centre - vel[f - C.sx].y);
+			let normal = (${o.nu} + ${o.nut('f')}) * (vel[f + C.sx].y - centre) - (${o.nu} + ${o.nut('lo')}) * (centre - vel[f - C.sx].y);
 			let around = tangential(centre, minusZ, plusZ, geo[lo].z, g.z, geo[lo + C.sxy].z, geo[f + C.sxy].z, k, C.nz, 4, 1) +
 				tangential(centre, minusX, plusX, geo[lo].x, g.x, geo[lo + 1].x, geo[f + 1].x, i, C.nx, 0, 1);
-			result.y = centre + kd * (normal + faceNu * around);
+			result.y = ${o.done('y', '(normal + faceNu * around)')};
 		}
 	}
 	// w: normal axis z, tangential x then y.
 	if (i < C.nx && j < C.ny && g.z > 0.0) {
 		if (k == 0 || k == C.nz) {
-			result.z = here.z;
+			result.z = ${o.edge('z')};
 		} else {
 			let lo = f - C.sxy;
 			let centre = here.z;
-			let faceNu = C.nu + 0.5 * (nut[lo] + nut[f]);
+			let faceNu = ${o.nu} + 0.5 * (${o.nut('lo')} + ${o.nut('f')});
 			var plusX = 0.0;
 			var minusX = 0.0;
 			var plusY = 0.0;
@@ -494,15 +503,52 @@ ${ENTRY} {
 			if (j > 0) {
 				minusY = vel[f - C.sx].z;
 			}
-			let normal = (C.nu + nut[f]) * (vel[f + C.sxy].z - centre) - (C.nu + nut[lo]) * (centre - vel[f - C.sxy].z);
+			let normal = (${o.nu} + ${o.nut('f')}) * (vel[f + C.sxy].z - centre) - (${o.nu} + ${o.nut('lo')}) * (centre - vel[f - C.sxy].z);
 			let around = tangential(centre, minusX, plusX, geo[lo].x, g.x, geo[lo + 1].x, geo[f + 1].x, i, C.nx, 0, 2) +
 				tangential(centre, minusY, plusY, geo[lo].y, g.y, geo[lo + C.sx].y, geo[f + C.sx].y, j, C.ny, 2, 2);
-			result.z = centre + kd * (normal + faceNu * around);
+			result.z = ${o.done('z', '(normal + faceNu * around)')};
 		}
 	}
 	out[f] = result;
 }`
 };
+}
 
-export const FLOW_KERNELS = [turbulence, fanFlow, quantity, buoyancy, applyFans, advectBack, advectCorrect, diffuse];
+const consts = uniform('C', 'Consts');
+const step = uniform('S', 'Step');
+
+/** cpu/diffuse.ts `diffuseVelocity`: one explicit substep of ∇·(ν_eff ∇u). */
+export const diffuse = stencilKernel({
+	name: 'diffuse',
+	bindings: [consts, step, read('vel', VEC4), read('geo', VEC4), read('nut', F32), write('out', VEC4)],
+	nu: 'C.nu',
+	nut: (index) => `nut[${index}]`,
+	still: false,
+	edge: (c) => `here.${c}`,
+	done: (c, inc) => `centre + S.kdiff * ${inc}`
+});
+
+/** cpu/diffuse.ts `dampGridScale`, first half: the unit-viscosity Laplacian L of the velocity, zero on the box's sides. */
+export const laplacian = stencilKernel({
+	name: 'laplacian',
+	bindings: [consts, read('vel', VEC4), read('geo', VEC4), write('out', VEC4)],
+	nu: '1.0',
+	nut: () => '0.0',
+	still: false,
+	edge: () => '0.0',
+	done: (c, inc) => inc
+});
+
+/** `dampGridScale`, second half: out = base − ε L(vel) with L the Laplacian of walls at rest, `vel` here being L u and `base` u. */
+export const dampGrid = stencilKernel({
+	name: 'dampGrid',
+	bindings: [consts, step, read('vel', VEC4), read('base', VEC4), read('geo', VEC4), write('out', VEC4)],
+	nu: '1.0',
+	nut: () => '0.0',
+	still: true,
+	edge: (c) => `base[f].${c}`,
+	done: (c, inc) => `base[f].${c} - S.kdamp * ${inc}`
+});
+
+export const FLOW_KERNELS = [turbulence, fanFlow, quantity, buoyancy, applyFans, advectBack, advectCorrect, diffuse, laplacian, dampGrid];
 void treeReduce;

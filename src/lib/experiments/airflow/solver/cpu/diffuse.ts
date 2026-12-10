@@ -1,5 +1,5 @@
 import type { Grid } from '../grid';
-import type { Geometry, SideConditions } from '../types';
+import { gridScaleDamping, type Geometry, type SideConditions } from '../types';
 import type { Velocity } from './advect';
 
 /** The value a wall's ghost neighbour holds so the wall surface gets the wall's own velocity. */
@@ -105,4 +105,23 @@ export function diffuseVelocity(grid: Grid, geometry: Geometry, sides: SideCondi
 				}
 			}
 	}
+}
+
+/**
+ * Takes the grid-scale noise out of the velocity: u ← u − ε L(L u), where L is the unit-viscosity Laplacian of
+ * `diffuseVelocity` (second differences over h², scaled by h², so L has eigenvalues from 0 to −12) and ε is
+ * `gridScaleDamping(dt)`. A biharmonic filter acts on the shortest waves and hardly on the long ones, and it
+ * only lowers the energy (L² is positive). The inner L takes the walls' own velocity, the outer one `still`, the same
+ * sides with every wall at rest, because L u is a difference of velocities and a moving lid is no part of it.
+ * `zero` is a field of zeros the size of one cell lattice (no eddy viscosity), `lap` and `scratch` are scratch space.
+ */
+export function dampGridScale(grid: Grid, geometry: Geometry, sides: SideConditions, still: SideConditions, zero: Float32Array, dt: number, vel: Velocity, lap: Velocity, scratch: Velocity) {
+	const eps = gridScaleDamping(dt);
+	const names = ['u', 'v', 'w'] as const;
+	// scratch = u + L u, so lap = L u (zero on the box's sides and closed faces).
+	diffuseVelocity(grid, geometry, sides, 1, zero, grid.h * grid.h, vel, scratch);
+	for (const c of names) for (let i = 0; i < lap[c].length; i++) lap[c][i] = scratch[c][i] - vel[c][i];
+	// scratch = L u + L(L u).
+	diffuseVelocity(grid, geometry, still, 1, zero, grid.h * grid.h, lap, scratch);
+	for (const c of names) for (let i = 0; i < lap[c].length; i++) vel[c][i] -= eps * (scratch[c][i] - lap[c][i]);
 }
