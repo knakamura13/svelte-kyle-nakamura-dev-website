@@ -30,7 +30,8 @@
 	let pressing = $state(0);
 	const rows = $derived(touch ? TOUCH_HINT : MOUSE_HINT);
 	const revealed = $derived(!loading || loading.phase !== 'loading');
-	const blocked = $derived(!!experience.menu || !!ui.popover || !!ui.panel || ui.inspector || !!experience.carry);
+	// The full list it opens is a modal dialog over everything, not in its way: the bubble stays, so the focus goes back to its button.
+	const blocked = $derived(!!experience.menu || !!ui.popover || (!!ui.panel && ui.panel !== 'controls') || ui.inspector || !!experience.carry);
 	let shown = $state(false);
 	// Hidden at once when something is in the way, it comes back only between presses.
 	$effect(() => {

@@ -122,10 +122,13 @@ export class DeviceEditor {
 
 	/**
 	 * Which ring of the chosen device's gizmo is at `at` (normalized device coordinates), or null: the one whose line, as drawn on screen,
-	 * passes within `HIT_PIXELS` of the pointer, whatever angle the camera sees it at. Where they cross, the nearer line takes it.
+	 * passes within `HIT_PIXELS` of the pointer, whatever angle the camera sees it at. Where they cross, the nearer line takes it. The aim
+	 * ring stands up through the device, so its band crosses the device on screen: there the device itself is under the pointer, and a
+	 * press takes it to move, as it does when it is not chosen.
 	 */
 	handleAt(at: { x: number; y: number }, chosen: string | null): 'turn' | 'tilt' | null {
 		if (!chosen || !this.handles.visible) return null;
+		if (this.deviceAt(at) === chosen) return null;
 		const camera = this.host.camera;
 		const height = this.host.height();
 		const width = height * camera.aspect;
@@ -161,14 +164,19 @@ export class DeviceEditor {
 		this.hovered = part;
 	}
 
-	/** What a press at `at` (normalized device coordinates) takes hold of: a ring of the chosen device first, then any device. */
+	/** What a press at `at` (normalized device coordinates) takes hold of: a ring of the chosen device first, off its body, then any device. */
 	grabAt(at: { x: number; y: number }, chosen: string | null): Grab | null {
 		const part = this.handleAt(at, chosen);
 		if (part && chosen) return { part, id: chosen };
+		const id = this.deviceAt(at);
+		return id ? { part: 'body', id } : null;
+	}
+
+	/** The device whose body is under `at` (normalized device coordinates), or null. */
+	private deviceAt(at: { x: number; y: number }) {
 		this.aimRay(at);
 		const hit = this.raycaster.intersectObject(this.host.devices.group, true)[0];
-		const id = hit ? DeviceMeshes.deviceOf(hit.object) : null;
-		return id ? { part: 'body', id } : null;
+		return hit ? DeviceMeshes.deviceOf(hit.object) : null;
 	}
 
 	/** Starts, follows and ends a drag of what `grabAt` returned. A ring snaps to its step unless `free` (Shift held). */

@@ -128,6 +128,18 @@ test.describe('choosing and handling a device on the Stage', () => {
 		}
 	});
 
+	test('a press on a chosen fan’s body takes the body, to move it, though the aim ring’s band crosses it on screen', () => {
+		for (const fan of [kind('box-fan'), kind('pedestal-fan')])
+			for (const yaw of [0, 90, 170]) {
+				const state = device(fan, 3, 4, { yaw, tilt: 0 });
+				const { editor } = setup(state);
+				const head = ndcOf(new Vector3(...headPosition(fan, state)));
+				expect(editor.grabAt(head, null), `${fan.kind} at ${yaw}°, not chosen`).toEqual({ part: 'body', id: 'd1' });
+				expect(editor.grabAt(head, state.id), `${fan.kind} at ${yaw}°, chosen`).toEqual({ part: 'body', id: 'd1' });
+				expect(editor.handleAt(head, state.id), `${fan.kind} at ${yaw}°: no ring lights up over it`).toBeNull();
+			}
+	});
+
 	test('the upright ring aims the device: its tilt follows the pointer up and down the ring, within the limits', () => {
 		const fan = kind('box-fan');
 		const state = device(fan, 3, 4, { yaw: 90, tilt: 10 });

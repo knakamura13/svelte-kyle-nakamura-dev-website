@@ -96,6 +96,7 @@
 		inert={loading.phase === 'loading'}
 		data-tool={experience.tool}
 		data-hovering={experience.hovered || experience.handle ? '' : undefined}
+		data-handle={experience.handle ?? undefined}
 		data-hovered={key(experience.hovered)}
 		data-carrying={experience.carry ? '' : undefined}
 	>

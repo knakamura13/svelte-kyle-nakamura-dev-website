@@ -267,13 +267,17 @@ test.describe('the camera’s controls (#111)', () => {
 		const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).include('.camera-hint').analyze();
 		expect(scan.violations.map((v) => v.id)).toEqual([]);
 
-		await hint(page).getByRole('button', { name: 'All controls' }).click();
+		// From the keyboard, so the focus has a button to go back to (WebKit does not focus a button a click lands on).
+		const more = hint(page).getByRole('button', { name: 'All controls' });
+		await more.focus();
+		await page.keyboard.press('Enter');
 		await expect(panel(page)).toBeVisible();
 		for (const words of ['Right-drag', 'Turn and tilt', 'Middle-drag', 'Q / E', 'W A S D', 'Home', 'Rest at an edge']) await expect(panel(page)).toContainText(words);
 		const full = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).analyze();
 		expect(full.violations.map((v) => v.id)).toEqual([]);
 		await page.keyboard.press('Escape');
 		await expect(panel(page)).toHaveCount(0);
+		await expect(more, 'the focus goes back to the button that opened the list').toBeFocused();
 
 		await hint(page).getByRole('button', { name: 'Dismiss the camera hint' }).click();
 		await expect(hint(page)).toHaveCount(0);
@@ -391,6 +395,13 @@ test.describe('turning a fan (#112)', () => {
 			return at;
 		};
 
+		// A ring takes a press in every tool, so it has the pointer in every tool, over the Probe and Smoke tools' crosshair too.
+		for (const [key, tool] of [['3', 'probe'], ['4', 'smoke'], ['1', 'select']] as const) {
+			await page.keyboard.press(key);
+			await expect(hud(page)).toHaveAttribute('data-tool', tool);
+			await ringAt('turn');
+			expect(await cursor(page), `over the turn ring with the ${tool} tool`).toBe('pointer');
+		}
 		const turn = await ringAt('turn');
 		expect(await cursor(page)).toBe('pointer');
 		await expect(page.locator('.label[data-ring]')).toContainText('Turn ring');
