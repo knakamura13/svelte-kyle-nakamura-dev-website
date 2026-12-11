@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
+import { DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
 import { DEVICE_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
 import { headPosition } from '../../src/lib/experiments/airflow/devices/model';
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
@@ -138,6 +138,18 @@ test.describe('choosing and handling a device on the Stage', () => {
 				expect(editor.grabAt(head, state.id), `${fan.kind} at ${yaw}°, chosen`).toEqual({ part: 'body', id: 'd1' });
 				expect(editor.handleAt(head, state.id), `${fan.kind} at ${yaw}°: no ring lights up over it`).toBeNull();
 			}
+	});
+
+	test('the handles are drawn from both sides, so the upright ring shows from behind the fan too', () => {
+		const fan = kind('box-fan');
+		const state = device(fan, 3, 4, { yaw: 0, tilt: 0 });
+		const { editor } = setup(state);
+		const sides: number[] = [];
+		editor.group.traverse((object) => {
+			if (object instanceof Mesh) for (const material of [object.material].flat()) sides.push(material.side);
+		});
+		expect(sides.length).toBeGreaterThan(0);
+		expect(sides.every((side) => side === DoubleSide)).toBe(true);
 	});
 
 	test('the upright ring aims the device: its tilt follows the pointer up and down the ring, within the limits', () => {

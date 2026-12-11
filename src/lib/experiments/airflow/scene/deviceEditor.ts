@@ -1,4 +1,4 @@
-import { BoxGeometry, ConeGeometry, Group, Mesh, MeshBasicMaterial, Plane, Raycaster, RingGeometry, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import { BoxGeometry, ConeGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Plane, Raycaster, RingGeometry, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import type { DeviceModel } from '../devices/types';
 import { headPosition } from '../devices/model';
 import { LIMITS, type DeviceState } from '../state';
@@ -53,7 +53,8 @@ const RING_POINTS = 72;
 const ON_TOP = RENDER_ORDER.markers + 6;
 
 const UP = new Vector3(0, 1, 0);
-const overlay = (color: number, opacity = 1) => new MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+/** A handle drawn over the world, from both sides: the upright ring is seen from behind once the camera goes round the fan. */
+const overlay = (color: number, opacity = 1) => new MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, side: DoubleSide });
 
 export class DeviceEditor {
 	readonly group = new Group();

@@ -137,8 +137,8 @@ test.describe('a left drag on empty floor (#109)', () => {
 			await page.keyboard.press(key);
 			await expect(hud(page)).toHaveAttribute('data-tool', tool);
 			const at = await emptyFloor(page);
-			// The Probe and Smoke tools keep their crosshair over the air, where a click pins and a hold releases smoke.
-			expect(await cursor(page), `${tool}: the cursor over empty floor`).toBe(tool === 'probe' || tool === 'smoke' ? 'crosshair' : 'grab');
+			// A left drag pans in every tool, so the floor shows the open hand in every tool (#109).
+			expect(await cursor(page), `${tool}: the cursor over empty floor`).toBe('grab');
 			const before = await focus(page);
 			const pinned = await probes(page).count();
 			await page.mouse.down();
@@ -421,7 +421,7 @@ test.describe('turning a fan (#112)', () => {
 			return at;
 		};
 
-		// A ring takes a press in every tool, so it has the pointer in every tool, over the Probe and Smoke tools' crosshair too.
+		// A ring takes a press in every tool, so it has the pointer in every tool.
 		for (const [key, tool] of [['3', 'probe'], ['4', 'smoke'], ['1', 'select']] as const) {
 			await page.keyboard.press(key);
 			await expect(hud(page)).toHaveAttribute('data-tool', tool);

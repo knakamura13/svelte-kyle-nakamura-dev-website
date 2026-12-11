@@ -14,9 +14,9 @@ html:has(.airflow-immersive),body:has(.airflow-immersive) { height:100%; overflo
 .airflow-world .stage-note { color:var(--ink); font-size:14px; }
 
 /* The cursor says what a press on the world does: grab the floor to pan (an open hand, closed while it pans), choose the thing under it,
-   pin a probe or release smoke, or put a carried device down. A ring of the chosen fan's gizmo takes a press in every tool. */
+   or put a carried device down. A left drag pans in every tool, so empty floor shows the open hand with Probe and Smoke too, where a still
+   click pins a probe and a still hold releases smoke. A ring of the chosen fan's gizmo takes a press in every tool. */
 .airflow-world[data-hovering] .stage-view canvas { cursor:pointer; }
-.airflow-world:is([data-tool="probe"],[data-tool="smoke"]) .stage-view canvas { cursor:crosshair; }
 .airflow-world[data-handle] .stage-view canvas { cursor:pointer; }
 .airflow-world[data-carrying] .stage-view canvas { cursor:copy; }
 .airflow-world .stage-view[data-dragging] canvas { cursor:grabbing; }
