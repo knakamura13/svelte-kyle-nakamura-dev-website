@@ -111,7 +111,6 @@
 		padding: 4px 4px 4px 14px;
 		border-radius: 16px;
 		translate: -50% 0;
-		pointer-events: none;
 		animation: camera-hint-in 520ms var(--hud-ease) backwards;
 	}
 	ul {
@@ -139,6 +138,11 @@
 		font: inherit;
 		font-size: 12.5px;
 		font-weight: 650;
+	}
+	/* Only its buttons take the pointer: a tap on its words reaches the world under it. Above the HUD's `.hud .glass`, which turns the
+	   pointer back on for every panel. */
+	:global(.hud) .camera-hint.glass {
+		pointer-events: none;
 	}
 	button {
 		pointer-events: auto;

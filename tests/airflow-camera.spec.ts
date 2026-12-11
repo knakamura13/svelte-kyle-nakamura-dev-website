@@ -275,6 +275,10 @@ test.describe('the camera’s controls (#111)', () => {
 		await expect(hint(page)).toContainText('Drag');
 		await expect(hint(page)).toContainText('Right-drag');
 		await expect(hint(page)).toContainText('Scroll');
+		// Only its buttons take the pointer: its words let a click through to the world.
+		const words = (await hint(page).locator('li').first().boundingBox())!;
+		const through = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName, { x: words.x + words.width / 2, y: words.y + words.height / 2 });
+		expect(through, 'what a click on the hint’s words reaches').toBe('CANVAS');
 		const scan = await new AxeBuilder({ page }).withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa']).include('.camera-hint').analyze();
 		expect(scan.violations.map((v) => v.id)).toEqual([]);
 
