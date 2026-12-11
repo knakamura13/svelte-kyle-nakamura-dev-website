@@ -102,7 +102,10 @@ export class Director {
 		return this.info;
 	}
 
-	/** The next frame of the film. `draw` false steps the solver and moves the camera but draws nothing, to skip frames already made. */
+	/**
+	 * The next frame of the film. `draw` false steps the solver and runs the picture but does not save it, to skip frames already made:
+	 * the streaks and smoke move as the frame is drawn, so a frame after skipped ones is the frame a full render makes only if they were drawn.
+	 */
 	async next(draw = true): Promise<FilmFrame> {
 		const { shot, plan } = this;
 		if (!this.info) throw new Error('The film has not started.');
@@ -117,9 +120,9 @@ export class Director {
 		const outran = speed > this.planned;
 		if (outran) this.outran++;
 		const result: FilmFrame = { index, simTime: shot.leadIn + index * simPerFrame(shot), maxSpeed: speed, outran };
-		if (!draw) return result;
 		control.look(cameraAt(shot, frameTime(shot, index)), { dt: index > 0 ? simPerFrame(shot) : 0, at: frameTime(shot, index) });
 		frame(1 / shot.fps);
+		if (!draw) return result;
 		// The canvas is read in the task that drew it: its buffer is not kept past that.
 		const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, 'image/png'));
 		if (!blob) throw new Error('The frame could not be saved as a picture.');

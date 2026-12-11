@@ -9,7 +9,7 @@ node_modules/.bin/esbuild scripts/airflow-film.ts --bundle --platform=node --for
 node /tmp/airflow-film.mjs --out film-out/cross
 ```
 
-It builds the site, serves it on `PW_PORT` (default 4391), opens Google Chrome headless with the real GPU, and calls `window.__airflowFilm.next()` once per frame. Frames go to `film-out/<shot>/` (git ignores it) and ffmpeg writes the mp4. `--verify` renders the first three frames twice and compares them byte for byte. `key=value` arguments change a shot's numbers for a test render (`cell=0.1 length=2 width=640 height=360`). `--from` and `--to` save a range of frames.
+It builds the site, serves it on `PW_PORT` (default 4391), opens Google Chrome headless with the real GPU, and calls `window.__airflowFilm.next()` once per frame. Frames go to `film-out/<shot>/` (git ignores it) and ffmpeg writes the mp4. `--verify` renders the first three frames twice and compares them byte for byte. `key=value` arguments change a shot's numbers for a test render (`cell=0.1 length=2 width=640 height=360`). `--from` and `--to` save a range of frames; the frames before `--from` are still stepped and drawn (not saved), so a frame saved after them is the frame a full render makes.
 
 ## The shot (`src/lib/experiments/airflow/film/shot.ts`)
 
