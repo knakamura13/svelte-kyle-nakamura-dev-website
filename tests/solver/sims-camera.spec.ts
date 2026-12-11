@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { PerspectiveCamera } from 'three';
-import { SimsCamera, type CameraHost, type CameraPointer } from '../../src/lib/experiments/airflow/scene/camera/controls';
+import { EDGE_BAND, SimsCamera, edgePush, type CameraHost, type CameraPointer } from '../../src/lib/experiments/airflow/scene/camera/controls';
 import {
 	CAMERA_INSET,
 	EYE_HEIGHT,
@@ -201,9 +201,9 @@ test.describe('the springs', () => {
 });
 
 test.describe('the controls', () => {
-	function rig(options: { reduced?: boolean; floor?: { x: number; z: number } | null } = {}) {
+	function rig(options: { reduced?: boolean; floor?: { x: number; z: number } | null; edgePan?: () => boolean } = {}) {
 		const camera = new PerspectiveCamera(45, 1.6, 0.1, 400);
-		const host: CameraHost = { reducedMotion: () => options.reduced ?? false, size: () => ({ width: 1440, height: 900 }), floorAt: () => (options.floor === undefined ? { x: 3, z: 2 } : options.floor) };
+		const host: CameraHost = { reducedMotion: () => options.reduced ?? false, size: () => ({ width: 1440, height: 900 }), floorAt: () => (options.floor === undefined ? { x: 3, z: 2 } : options.floor), edgePan: options.edgePan };
 		const controls = new SimsCamera(camera, host, HOME);
 		controls.setAspect(1.6);
 		return { camera, controls };
@@ -250,6 +250,64 @@ test.describe('the controls', () => {
 		const right = { x: Math.cos(controls.goal.yaw), z: -Math.sin(controls.goal.yaw) };
 		const moved = { x: controls.goal.x - before.x, z: controls.goal.z - before.z };
 		expect(moved.x * right.x + moved.z * right.z).toBeGreaterThan(0.3);
+	});
+
+	test('a mouse resting in the band along an edge pushes that way, harder the deeper it is, and on both axes in a corner', () => {
+		const size = { width: 1440, height: 900 };
+		expect(edgePush({ x: 720, y: 450 }, size), 'the middle').toEqual({ right: 0, forward: 0 });
+		expect(edgePush({ x: EDGE_BAND + 1, y: 450 }, size).right, 'just inside the band’s inner line').toBe(0);
+		expect(edgePush({ x: 0, y: 450 }, size)).toEqual({ right: -1, forward: 0 });
+		expect(edgePush({ x: 1440, y: 450 }, size)).toEqual({ right: 1, forward: 0 });
+		expect(edgePush({ x: 720, y: 0 }, size)).toEqual({ right: 0, forward: 1 });
+		expect(edgePush({ x: 720, y: 900 }, size)).toEqual({ right: 0, forward: -1 });
+		expect(edgePush({ x: 1440, y: 0 }, size), 'the top right corner').toEqual({ right: 1, forward: 1 });
+		const shallow = edgePush({ x: EDGE_BAND * 0.75, y: 450 }, size).right;
+		const deep = edgePush({ x: EDGE_BAND * 0.25, y: 450 }, size).right;
+		expect(shallow).toBeLessThan(0);
+		expect(deep, 'deeper pushes harder').toBeLessThan(shallow);
+		expect(edgePush({ x: -5, y: 450 }, size), 'off the view').toEqual({ right: 0, forward: 0 });
+	});
+
+	test('a resting mouse at an edge pans the camera that way, inside the bounds, and stops when it leaves, for reduced motion or under a menu', () => {
+		const away = (controls: SimsCamera, from: { x: number; z: number; yaw: number }) => {
+			const moved = { x: controls.goal.x - from.x, z: controls.goal.z - from.z };
+			const right = { x: Math.cos(from.yaw), z: -Math.sin(from.yaw) };
+			const forward = { x: -Math.sin(from.yaw), z: -Math.cos(from.yaw) };
+			return { right: moved.x * right.x + moved.z * right.z, forward: moved.x * forward.x + moved.z * forward.z };
+		};
+		const { controls } = rig();
+		settle(controls);
+		let start = { ...controls.goal };
+		expect(controls.setEdge({ x: 720, y: 450 }), 'the middle is no edge').toBe(false);
+		expect(controls.setEdge({ x: 2, y: 450 })).toBe(true);
+		for (let i = 0; i < 30; i++) expect(controls.update(1 / 60), 'keeps drawing while it pans').toBe(true);
+		expect(away(controls, start).right, 'the left edge pans left').toBeLessThan(-0.5);
+		expect(Math.abs(away(controls, start).forward)).toBeLessThan(1e-9);
+		start = { ...controls.goal };
+		controls.setEdge({ x: 1439, y: 1 });
+		for (let i = 0; i < 30; i++) controls.update(1 / 60);
+		const corner = away(controls, start);
+		expect(corner.right, 'the top right corner pans right').toBeGreaterThan(0.3);
+		expect(corner.forward, 'and forward').toBeGreaterThan(0.3);
+		controls.setEdge(null);
+		settle(controls);
+		const left = { ...controls.goal };
+		for (let i = 0; i < 30; i++) controls.update(1 / 60);
+		expect(controls.goal, 'it stops once the mouse leaves the band').toEqual(left);
+		// Held at an edge for a long time, the focus stays within the Home's bounds.
+		controls.setEdge({ x: 0, y: 0 });
+		for (let i = 0; i < 2000; i++) controls.update(1 / 60);
+		const kept = clampFocus(controls.goal.x, controls.goal.z, controls.goal.zoom, HOME);
+		expect(controls.goal.x).toBe(kept.x);
+		expect(controls.goal.z).toBe(kept.z);
+
+		for (const options of [{ reduced: true }, { edgePan: () => false }]) {
+			const held = rig(options).controls;
+			const before = { ...held.goal };
+			held.setEdge({ x: 0, y: 450 });
+			for (let i = 0; i < 30; i++) held.update(1 / 60);
+			expect(held.goal, JSON.stringify(Object.keys(options))).toEqual(before);
+		}
 	});
 
 	test('zoom with the wheel and with + and -, and fly to the floor on a double click', () => {

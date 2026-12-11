@@ -28,6 +28,8 @@ export interface CameraHost {
 	floorAt(ndc: { x: number; y: number }): { x: number; z: number } | null;
 	/** The part of the view to frame the Home in (a phone's HUD leaves the middle of the screen), or null for all of it. Asked every frame. */
 	frame?(): ViewFrame | null;
+	/** Whether a mouse resting at the view's edge may pan the camera now (not while a context menu hangs in the world). Absent: always. */
+	edgePan?(): boolean;
 }
 
 /** The parts of a pointer event the camera reads, so tests can hand it plain objects. */
@@ -58,6 +60,25 @@ const PAN_SPEED_RANGE: [number, number] = [1.4, 14];
 const NUDGE = 0.12;
 /** A pinch's spread change, as a ratio, per unit of zoom. */
 const PINCH_RATIO = 3;
+/** How deep the band along each edge of the view is where a resting mouse pans the camera, px. */
+export const EDGE_BAND = 28;
+
+/**
+ * Which way and how hard a mouse at `at` (px from the view's top left) pans the camera from the edge of a view of `size`: `right` and
+ * `forward`, each from -1 to 1, with forward toward the top of the view. Zero outside the band; the push eases in with depth into it,
+ * and a corner pushes on both axes.
+ */
+export function edgePush(at: { x: number; y: number }, size: { width: number; height: number }, band = EDGE_BAND): { right: number; forward: number } {
+	const ease = (depth: number) => {
+		const t = Math.min(1, Math.max(0, depth / band));
+		return t * t * (3 - 2 * t);
+	};
+	const inside = at.x >= 0 && at.y >= 0 && at.x <= size.width && at.y <= size.height;
+	if (!inside) return { right: 0, forward: 0 };
+	const right = ease(band - (size.width - at.x)) - ease(band - at.x);
+	const forward = ease(band - at.y) - ease(band - (size.height - at.y));
+	return { right, forward };
+}
 
 type Hold = 'forward' | 'back' | 'left' | 'right' | 'turn-left' | 'turn-right' | 'zoom-in' | 'zoom-out';
 
@@ -85,7 +106,8 @@ interface Drag {
  * camera to it on critically damped springs (or jumps there, for reduced motion). Left clicks and drags are not its: they belong
  * to the tools. The camera takes a right drag (turn and tilt), Alt with a left drag (the same), a middle drag (pan), the wheel
  * (zoom), a double click on the floor (fly there), WASD or the arrows (pan), Q and E (turn), + and - (zoom) and Home (the default
- * view); on a touch screen one finger pans, and two pinch to zoom and twist to turn.
+ * view), and a mouse resting in the band along the view's edge pans that way (`setEdge`); on a touch screen one finger pans, and two pinch
+ * to zoom and twist to turn.
  */
 export class SimsCamera {
 	readonly state: CameraState;
@@ -105,8 +127,12 @@ export class SimsCamera {
 	private readonly touches = new Map<number, { x: number; y: number }>();
 	private pinch: { spread: number; angle: number; zoom: number; yaw: number } | null = null;
 	private readonly held = new Set<Hold>();
+	/** How a mouse resting in the band along the view's edge pushes the camera (`edgePush`), or null. */
+	private edge: { right: number; forward: number } | null = null;
 	/** True once the visitor has moved the camera, so a scene can stop an opening drift. */
 	touched = false;
+	/** How many times the visitor has turned the camera themself: a right or Alt drag, Q or E, a twist. A new Home, Home or a share link is not counted. */
+	turns = 0;
 
 	constructor(
 		private readonly camera: PerspectiveCamera,
@@ -257,7 +283,9 @@ export class SimsCamera {
 				const spread = Math.hypot(a.x - b.x, a.y - b.y);
 				const angle = Math.atan2(b.y - a.y, b.x - a.x);
 				if (this.pinch.spread > 1) this.setZoom(this.pinch.zoom - Math.log(spread / this.pinch.spread) / Math.log(PINCH_RATIO));
-				this.goal.yaw = this.pinch.yaw - (angle - this.pinch.angle);
+				const yaw = this.pinch.yaw - (angle - this.pinch.angle);
+				if (yaw !== this.goal.yaw) this.turns++;
+				this.goal.yaw = yaw;
 				return true;
 			}
 		}
@@ -268,6 +296,7 @@ export class SimsCamera {
 		drag.x = event.clientX;
 		drag.y = event.clientY;
 		if (drag.kind === 'turn') {
+			if (dx) this.turns++;
 			this.goal.yaw -= dx * TURN_PER_PX;
 			this.goal.tilt = clampTilt(this.goal.tilt + dy * TILT_PER_PX, this.goal.zoom);
 		} else {
@@ -351,13 +380,37 @@ export class SimsCamera {
 		return true;
 	}
 
+	/**
+	 * Where a mouse with no button held rests over the view, px from its top left, or null when it left the view, pressed, or the tab is
+	 * hidden. In the band along an edge the camera pans that way (`edgePush`) at a held key's speed. Returns true when it pushes.
+	 */
+	setEdge(at: { x: number; y: number } | null): boolean {
+		const push = at ? edgePush(at, this.host.size()) : null;
+		this.edge = push && (push.right || push.forward) ? push : null;
+		return this.edge !== null;
+	}
+
 	/** Forgets keys that are held, as when the page loses focus and their releases will never come. */
 	releaseKeys() {
 		this.held.clear();
 	}
 
+	/** A held key's pan speed at the camera's distance, m/s. */
+	private panSpeed() {
+		return Math.min(PAN_SPEED_RANGE[1], Math.max(PAN_SPEED_RANGE[0], PAN_SPEED * this.current.distance));
+	}
+
+	/** The edge pan for this frame, unless reduced motion or the host holds it. Returns true when it moved the goal. */
+	private edgeStep(dt: number) {
+		if (!this.edge || this.host.reducedMotion() || this.host.edgePan?.() === false) return false;
+		const step = this.panSpeed() * dt;
+		this.moveFocus(this.edge.right * step, this.edge.forward * step);
+		this.touched = true;
+		return true;
+	}
+
 	private drive(hold: Hold, seconds: number) {
-		const speed = Math.min(PAN_SPEED_RANGE[1], Math.max(PAN_SPEED_RANGE[0], PAN_SPEED * this.current.distance)) * seconds;
+		const speed = this.panSpeed() * seconds;
 		switch (hold) {
 			case 'forward':
 				return this.moveFocus(0, speed);
@@ -368,9 +421,11 @@ export class SimsCamera {
 			case 'right':
 				return this.moveFocus(speed, 0);
 			case 'turn-left':
+				this.turns++;
 				this.goal.yaw += TURN_SPEED * seconds;
 				return;
 			case 'turn-right':
+				this.turns++;
 				this.goal.yaw -= TURN_SPEED * seconds;
 				return;
 			default:
@@ -403,9 +458,10 @@ export class SimsCamera {
 	update(dt: number): boolean {
 		if (this.host.frame) this.setFrame(this.host.frame());
 		for (const hold of this.held) this.drive(hold, dt);
+		const edging = this.edgeStep(dt);
 		const moving = stepCamera(this.state, this.motion, this.goal, dt, this.host.reducedMotion());
 		this.apply();
-		return moving || this.held.size > 0;
+		return moving || edging || this.held.size > 0;
 	}
 
 	private apply() {

@@ -10,3 +10,13 @@ export function overWorld(x: number, y: number): boolean {
 export function focusWorld() {
 	document.querySelector<HTMLElement>('.stage-view')?.focus();
 }
+
+/**
+ * Gives the focus back to the button that opened a dialog. On a phone that button can be in the View sheet, which closes as the dialog
+ * opens: then the focus goes to the toolbar's View button, which opens that sheet, and failing that to the world.
+ */
+export function returnFocus(opener: HTMLElement | null) {
+	// The sheet can close before the dialog opens, which leaves the focus on the page's body: that is no button to go back to.
+	if (opener?.isConnected && opener !== document.body) opener.focus();
+	else (document.querySelector<HTMLElement>('[aria-controls="hud-view-sheet"]') ?? document.querySelector<HTMLElement>('.stage-view'))?.focus();
+}

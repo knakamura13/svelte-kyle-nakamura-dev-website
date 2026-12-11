@@ -1,8 +1,8 @@
-import { BoxGeometry, BufferGeometry, ConeGeometry, Float32BufferAttribute, Group, Line, LineBasicMaterial, Mesh, MeshBasicMaterial, Plane, Raycaster, RingGeometry, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
+import { BoxGeometry, ConeGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Plane, Raycaster, RingGeometry, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import type { DeviceModel } from '../devices/types';
 import { headPosition } from '../devices/model';
 import { LIMITS, type DeviceState } from '../state';
-import { tiltFromPointer, yawFromPointer, type Point3 } from './deviceMath';
+import { AIM_SNAP, TURN_SNAP, snapAngle, tiltFromPointer, yawFromPointer, type Point3 } from './deviceMath';
 import { DeviceMeshes } from './deviceMeshes';
 import { pointOnSurface } from './pick';
 import { RENDER_ORDER } from './renderOrder';
@@ -12,13 +12,14 @@ import { RENDER_ORDER } from './renderOrder';
  * leaves where it would land. The geometry is in deviceMath.ts and pick.ts; this holds the meshes for the handles and works out what
  * a pointer is over. It calls back into the page for everything that changes the setup, so nothing here owns state.
  *
- * A device is chosen by clicking its symbol on the slice (the disc inside its ring, or its body). A chosen box or pedestal fan shows
- * two handles, drawn over everything so the slice does not hide them: a ring round it that turns it to face the pointer, and a ball on
- * a vertical arc that aims it up and down. Purifiers and window fans have neither (a purifier blows up, a window fan faces out of its
- * window) and are only moved.
+ * A device is chosen by clicking its symbol on the slice (the disc inside its ring, or its body). A chosen box or pedestal fan shows a
+ * rotate gizmo of two rings, drawn over everything so the slice does not hide them: a level ring round its head that turns it (`yaw`),
+ * with a cone where it faces, and an upright ring through the way it faces that aims it up and down (`tilt`), with a ball at its aim. A
+ * drag snaps to `TURN_SNAP` and `AIM_SNAP` degrees, or goes freely with Shift held. No device models a roll, so there is no third ring.
+ * Purifiers and window fans have neither ring (a purifier blows up, a window fan faces out of its window) and are only moved.
  */
 
-/** What a press can take hold of: a device to move, or one of the two handles of the chosen one. */
+/** What a press can take hold of: a device to move, or one of the two rings of the chosen one. */
 export interface Grab {
 	part: 'body' | 'turn' | 'tilt';
 	id: string;
@@ -41,13 +42,19 @@ export interface EditorHost {
 
 const ACCENT = 0x276b42;
 const REFUSED = 0xc0392b;
-/** The handles are at least this many pixels across on screen, and never smaller than this in metres. */
-const HANDLE_PIXELS = 34;
+/** A ring's colour at rest, under the pointer, and held. */
+const RING = { idle: ACCENT, hover: 0x3fcf86, pressed: 0xb4f5d2 } as const;
+/** The rings' radius on screen, px (never smaller than `MIN_RING` m), and how near a ring's line on screen a press takes it, px either way: 44 px across. */
+const HANDLE_PIXELS = 56;
 const MIN_RING = 0.5;
+const HIT_PIXELS = 22;
+/** Points round each ring for the hit test. */
+const RING_POINTS = 72;
 const ON_TOP = RENDER_ORDER.markers + 6;
 
 const UP = new Vector3(0, 1, 0);
-const overlay = (color: number, opacity = 1) => new MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false });
+/** A handle drawn over the world, from both sides: the upright ring is seen from behind once the camera goes round the fan. */
+const overlay = (color: number, opacity = 1) => new MeshBasicMaterial({ color, transparent: true, opacity, depthTest: false, depthWrite: false, side: DoubleSide });
 
 export class DeviceEditor {
 	readonly group = new Group();
@@ -57,13 +64,16 @@ export class DeviceEditor {
 	private readonly point = new Vector3();
 
 	private readonly handles = new Group();
-	/** The visible ring and the wider invisible one that takes the press, the aim ball and its larger target, and the arc it rides. */
-	private readonly ring = new Mesh(new RingGeometry(0.9, 1, 64), overlay(ACCENT, 0.9));
-	private readonly ringTarget = new Mesh(new RingGeometry(0.72, 1.18, 48), new MeshBasicMaterial({ visible: false }));
-	private readonly marker = new Mesh(new ConeGeometry(0.16, 0.4, 14), overlay(ACCENT));
-	private readonly ball = new Mesh(new SphereGeometry(0.11, 16, 12), overlay(ACCENT));
-	private readonly ballTarget = new Mesh(new SphereGeometry(0.26, 8, 6), new MeshBasicMaterial({ visible: false }));
-	private readonly arc: Line;
+	/** The level ring (turn), and the cone where the device faces. */
+	private readonly ring = new Mesh(new RingGeometry(0.92, 1, 72), overlay(RING.idle, 0.9));
+	private readonly marker = new Mesh(new ConeGeometry(0.1, 0.24, 14), overlay(RING.idle));
+	/** The upright ring (aim), and the ball at the device's aim. */
+	private readonly tiltRing = new Mesh(new RingGeometry(0.92, 1, 72), overlay(RING.idle, 0.9));
+	private readonly ball = new Mesh(new SphereGeometry(0.07, 16, 12), overlay(RING.idle));
+	/** The ring under the pointer (`setHover`), which is drawn brighter, and brighter still while it is held. */
+	private hovered: 'turn' | 'tilt' | null = null;
+	/** The way the chosen device faces as drawn, radians clockwise from north, for the upright ring's plane. */
+	private heading = 0;
 
 	private readonly ghost = new Group();
 	private readonly ghostBox: Mesh<BoxGeometry, MeshBasicMaterial>;
@@ -76,17 +86,9 @@ export class DeviceEditor {
 	private radius = MIN_RING;
 
 	constructor(private readonly host: EditorHost) {
-		this.ring.rotation.x = this.ringTarget.rotation.x = -Math.PI / 2;
-		const points: number[] = [];
-		for (let tilt = LIMITS.tilt.min; tilt <= LIMITS.tilt.max; tilt += 3) {
-			const climb = (tilt * Math.PI) / 180;
-			points.push(0, Math.sin(climb), -Math.cos(climb));
-		}
-		const curve = new BufferGeometry();
-		curve.setAttribute('position', new Float32BufferAttribute(points, 3));
-		this.arc = new Line(curve, new LineBasicMaterial({ color: ACCENT, transparent: true, opacity: 0.7, depthTest: false, depthWrite: false }));
-		for (const mesh of [this.ring, this.marker, this.ball, this.arc]) mesh.renderOrder = ON_TOP;
-		this.handles.add(this.ring, this.ringTarget, this.marker, this.ball, this.ballTarget, this.arc);
+		this.ring.rotation.x = -Math.PI / 2;
+		for (const mesh of [this.ring, this.marker, this.tiltRing, this.ball]) mesh.renderOrder = ON_TOP;
+		this.handles.add(this.ring, this.marker, this.tiltRing, this.ball);
 		this.handles.visible = false;
 
 		this.ghostBox = new Mesh(new BoxGeometry(1, 1, 1), overlay(ACCENT, 0.5));
@@ -98,7 +100,7 @@ export class DeviceEditor {
 		this.group.add(this.handles, this.ghost);
 	}
 
-	/** How far from the device's head the handles sit, m, as drawn now: the ring's radius, which the aim ball's arc shares. */
+	/** How far from the device's head the handles sit, m, as drawn now: both rings' radius. */
 	get handleRadius() {
 		return this.radius;
 	}
@@ -119,22 +121,67 @@ export class DeviceEditor {
 		return this.raycaster.ray;
 	}
 
-	/** What a press at `at` (normalized device coordinates) takes hold of: a handle of the chosen device first, then any device. */
-	grabAt(at: { x: number; y: number }, chosen: string | null): Grab | null {
-		this.aimRay(at);
-		if (chosen && this.handles.visible) {
-			this.handles.updateMatrixWorld(true);
-			// The aim ball is smaller than the ring and may sit on it, so it is tried first.
-			if (this.raycaster.intersectObject(this.ballTarget, false).length) return { part: 'tilt', id: chosen };
-			if (this.raycaster.intersectObject(this.ringTarget, false).length) return { part: 'turn', id: chosen };
+	/**
+	 * Which ring of the chosen device's gizmo is at `at` (normalized device coordinates), or null: the one whose line, as drawn on screen,
+	 * passes within `HIT_PIXELS` of the pointer, whatever angle the camera sees it at. Where they cross, the nearer line takes it. Where any
+	 * device is under the pointer, the chosen one or a neighbour inside the band, the device takes the press to move and no ring does: the
+	 * aim ring stands up through the chosen device, and the turn ring's band can reach a fan or purifier beside it.
+	 */
+	handleAt(at: { x: number; y: number }, chosen: string | null): 'turn' | 'tilt' | null {
+		if (!chosen || !this.handles.visible) return null;
+		if (this.deviceAt(at)) return null;
+		const camera = this.host.camera;
+		const height = this.host.height();
+		const width = height * camera.aspect;
+		const pointer = { x: (at.x * width) / 2, y: (at.y * height) / 2 };
+		const centre = this.handles.position;
+		const forward = new Vector3(Math.sin(this.heading), 0, -Math.cos(this.heading));
+		const axes = { turn: [new Vector3(1, 0, 0), new Vector3(0, 0, 1)], tilt: [forward, UP] } as const;
+		const point = new Vector3();
+		let best: 'turn' | 'tilt' | null = null;
+		let nearest = HIT_PIXELS;
+		for (const part of ['turn', 'tilt'] as const) {
+			const [u, v] = axes[part];
+			let last: { x: number; y: number } | null = null;
+			for (let i = 0; i <= RING_POINTS; i++) {
+				const angle = (i / RING_POINTS) * Math.PI * 2;
+				point.copy(centre).addScaledVector(u, Math.cos(angle) * this.radius).addScaledVector(v, Math.sin(angle) * this.radius).project(camera);
+				const here = point.z < 1 ? { x: (point.x * width) / 2, y: (point.y * height) / 2 } : null;
+				if (here && last) {
+					const off = segmentDistance(pointer, last, here);
+					if (off < nearest) {
+						nearest = off;
+						best = part;
+					}
+				}
+				last = here;
+			}
 		}
-		const hit = this.raycaster.intersectObject(this.host.devices.group, true)[0];
-		const id = hit ? DeviceMeshes.deviceOf(hit.object) : null;
+		return best;
+	}
+
+	/** The ring under the pointer, drawn brighter; null for none. */
+	setHover(part: 'turn' | 'tilt' | null) {
+		this.hovered = part;
+	}
+
+	/** What a press at `at` (normalized device coordinates) takes hold of: a ring of the chosen device first, off its body, then any device. */
+	grabAt(at: { x: number; y: number }, chosen: string | null): Grab | null {
+		const part = this.handleAt(at, chosen);
+		if (part && chosen) return { part, id: chosen };
+		const id = this.deviceAt(at);
 		return id ? { part: 'body', id } : null;
 	}
 
-	/** Starts, follows and ends a drag of what `grabAt` returned. */
-	dragTo(grab: Grab, at: { x: number; y: number }, phase: 'start' | 'move' | 'end', device: DeviceState | undefined) {
+	/** The device whose body is under `at` (normalized device coordinates), or null. */
+	private deviceAt(at: { x: number; y: number }) {
+		this.aimRay(at);
+		const hit = this.raycaster.intersectObject(this.host.devices.group, true)[0];
+		return hit ? DeviceMeshes.deviceOf(hit.object) : null;
+	}
+
+	/** Starts, follows and ends a drag of what `grabAt` returned. A ring snaps to its step unless `free` (Shift held). */
+	dragTo(grab: Grab, at: { x: number; y: number }, phase: 'start' | 'move' | 'end', device: DeviceState | undefined, free = false) {
 		if (!device) return;
 		if (phase === 'end') {
 			this.drag = null;
@@ -157,11 +204,11 @@ export class DeviceEditor {
 			// The ring lies at the head's height: where the pointer meets that plane is the way to face.
 			const head = headPosition(model, device);
 			this.flat.constant = -head[1];
-			if (ray.intersectPlane(this.flat, this.point)) this.host.turn(grab.id, yawFromPointer({ x: device.x, z: device.z }, { x: this.point.x, z: this.point.z }));
+			if (ray.intersectPlane(this.flat, this.point)) this.host.turn(grab.id, snapAngle(yawFromPointer({ x: device.x, z: device.z }, { x: this.point.x, z: this.point.z }), TURN_SNAP, free) % 360);
 		} else if (grab.part === 'tilt' && model) {
 			const head = headPosition(model, device);
 			const tilt = tiltFromPointer({ x: head[0], y: head[1], z: head[2] } as Point3, device.yaw, this.radius, { origin: ray.origin, direction: ray.direction });
-			this.host.aim(grab.id, tilt);
+			this.host.aim(grab.id, Math.max(LIMITS.tilt.min, Math.min(LIMITS.tilt.max, snapAngle(tilt, AIM_SNAP, free))));
 		}
 	}
 
@@ -177,23 +224,32 @@ export class DeviceEditor {
 		const r = Math.max(MIN_RING, HANDLE_PIXELS * metresPerPixel);
 		this.radius = r;
 		this.handles.position.set(x, y, z);
-		this.ring.scale.setScalar(r);
-		this.ringTarget.scale.setScalar(r);
-		this.arc.scale.setScalar(r);
+		for (const mesh of [this.ring, this.tiltRing]) mesh.scale.setScalar(r);
 		const heading = (device.yaw * Math.PI) / 180;
+		this.heading = heading;
 		const forward = new Vector3(Math.sin(heading), 0, -Math.cos(heading));
 		// The ring's marker sits just outside it where the device faces, pointing that way (a cone's axis is +y).
 		this.marker.quaternion.setFromUnitVectors(UP, forward);
 		this.marker.position.copy(forward).multiplyScalar(r * 1.14);
-		this.marker.scale.setScalar(Math.max(1, r / MIN_RING));
-		this.arc.rotation.y = -heading;
-		// The aim ball rides the arc at the device's tilt.
+		this.marker.scale.setScalar(r / MIN_RING);
+		// The upright ring stands in the plane of the way the device faces and straight up: its normal is the device's right.
+		this.tiltRing.rotation.y = Math.PI / 2 - heading;
+		// The aim ball rides the upright ring at the device's tilt.
 		const climb = (device.tilt * Math.PI) / 180;
 		const flat = Math.cos(climb) * r;
 		this.ball.position.set(forward.x * flat, Math.sin(climb) * r, forward.z * flat);
-		this.ballTarget.position.copy(this.ball.position);
-		this.ball.scale.setScalar(Math.max(1, r / MIN_RING));
-		this.ballTarget.scale.setScalar(Math.max(1, r / MIN_RING));
+		this.ball.scale.setScalar(r / MIN_RING);
+		// Each ring at rest, under the pointer, or held.
+		const held = this.drag?.grab.part;
+		const tone = (part: 'turn' | 'tilt') => (held === part ? RING.pressed : !held && this.hovered === part ? RING.hover : RING.idle);
+		for (const [part, meshes] of [
+			['turn', [this.ring, this.marker]],
+			['tilt', [this.tiltRing, this.ball]]
+		] as const)
+			for (const mesh of meshes) {
+				mesh.material.color.set(tone(part));
+				mesh.material.opacity = tone(part) === RING.idle ? 0.85 : 1;
+			}
 	}
 
 	/** Draws a translucent stand-in where a device dragged from the tray would land: green where it can go, red where it cannot (with no spot yet, at the pointer). */
@@ -217,11 +273,17 @@ export class DeviceEditor {
 
 	dispose() {
 		this.group.removeFromParent();
-		for (const mesh of [this.ring, this.ringTarget, this.marker, this.ball, this.ballTarget, this.ghostBox, this.ghostRing]) {
+		for (const mesh of [this.ring, this.marker, this.tiltRing, this.ball, this.ghostBox, this.ghostRing]) {
 			mesh.geometry.dispose();
 			(mesh.material as MeshBasicMaterial).dispose();
 		}
-		this.arc.geometry.dispose();
-		(this.arc.material as LineBasicMaterial).dispose();
 	}
+}
+
+/** How far a point is from a line segment, in the same units. */
+function segmentDistance(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }) {
+	const dx = b.x - a.x;
+	const dy = b.y - a.y;
+	const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1)));
+	return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 }

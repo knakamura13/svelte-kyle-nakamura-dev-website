@@ -89,6 +89,8 @@ export class AirflowExperience extends Experience {
 	menu = $state(false);
 	/** What is under the pointer, for its outline and the hover label. */
 	hovered: Target | null = $state(null);
+	/** The ring of the chosen device's rotate gizmo under the pointer, for the cursor and its tooltip (`HoverLabel`). */
+	handle: 'turn' | 'tilt' | null = $state(null);
 	/**
 	 * A device the HUD is carrying: a model from the catalog, or a placed device being moved (`moving`). `yaw` is the bearing the visitor
 	 * turned it to with R, or null while it faces the middle of the home. `drag` says where it would land; a click puts it there.
@@ -183,7 +185,7 @@ export class AirflowExperience extends Experience {
 			return made.reason;
 		}
 		this.setup.devices.push(made.device);
-		this.selected = made.device.id;
+		this.choose(made.device.id);
 		this.selection = { kind: 'device', id: made.device.id };
 		this.menu = false;
 		this.scenario = null;
@@ -196,7 +198,7 @@ export class AirflowExperience extends Experience {
 		const index = this.setup.devices.findIndex((d) => d.id === id);
 		if (index < 0) return;
 		const [removed] = this.setup.devices.splice(index, 1);
-		if (this.selected === id) this.selected = null;
+		if (this.selected === id) this.choose(null);
 		this.forget({ kind: 'device', id });
 		this.scenario = null;
 		this.announce(`${this.modelOf(removed)?.name ?? 'Device'} removed.`);
@@ -213,7 +215,7 @@ export class AirflowExperience extends Experience {
 
 	/** Chooses a device (its handles show), or none. The HUD's selection follows: a device chosen on the Stage is the HUD's choice too. */
 	selectDevice(id: string | null) {
-		this.selected = id;
+		this.choose(id);
 		if (id) {
 			if (!sameTarget(this.selection, { kind: 'device', id })) this.menu = false;
 			this.selection = { kind: 'device', id };
@@ -243,7 +245,7 @@ export class AirflowExperience extends Experience {
 		if ('reason' in made) return refuse(made.reason);
 		if (yaw !== undefined && placed.placement.yaw === undefined) made.device.yaw = wrapDegrees(yaw);
 		this.setup.devices.push(made.device);
-		this.selected = made.device.id;
+		this.choose(made.device.id);
 		this.selection = { kind: 'device', id: made.device.id };
 		this.menu = false;
 		this.scenario = null;
@@ -404,7 +406,7 @@ export class AirflowExperience extends Experience {
 		this.drag = null;
 		this.menu = false;
 		this.hovered = null;
-		this.announce(`${moving ? 'Moving' : 'Carrying'} the ${model.name}. Click a spot in a room to put it down. R turns it, and Escape puts it back.`);
+		this.announce(`${moving ? 'Moving' : 'Carrying'} the ${model.name}. Click a spot in a room to put it down. The wheel or R turns it, and Escape puts it back.`);
 		this.wake();
 	}
 
@@ -473,7 +475,23 @@ export class AirflowExperience extends Experience {
 	select(target: Target | null, menu = false) {
 		this.selection = target;
 		this.menu = !!target && menu;
-		this.selected = target?.kind === 'device' ? target.id : null;
+		this.choose(target?.kind === 'device' ? target.id : null);
+		this.wake();
+	}
+
+	/**
+	 * Every change of the chosen device goes through here. Another device has other rings, or none, so the ring under the pointer is
+	 * forgotten until the pointer moves again; the same device keeps its rings.
+	 */
+	private choose(id: string | null) {
+		if (id !== this.selected) this.handle = null;
+		this.selected = id;
+	}
+
+	/** The gizmo's ring under the pointer now, or null. */
+	hoverHandle(part: 'turn' | 'tilt' | null) {
+		if (part === this.handle) return;
+		this.handle = part;
 		this.wake();
 	}
 
@@ -534,7 +552,7 @@ export class AirflowExperience extends Experience {
 		this.setup = clone(this.starting);
 		this.scenario = this.startingScenario;
 		this.probes = [];
-		this.selected = null;
+		this.choose(null);
 		this.clearChoice();
 		this.restarts++;
 		this.announce('Back to the start.');
@@ -561,7 +579,7 @@ export class AirflowExperience extends Experience {
 		this.startingSmoke = scenario.smoke ?? 0;
 		this.startingScenario = id;
 		this.probes = [];
-		this.selected = null;
+		this.choose(null);
 		this.clearChoice();
 		this.scenario = id;
 		this.restarts++;
@@ -580,7 +598,7 @@ export class AirflowExperience extends Experience {
 		this.startingScenario = null;
 		this.startingSmoke = 0;
 		this.probes = [];
-		this.selected = null;
+		this.choose(null);
 		this.clearChoice();
 		this.scenario = null;
 		this.restarts++;
@@ -590,7 +608,7 @@ export class AirflowExperience extends Experience {
 	private afterChange(message: string, restart = false) {
 		if (restart) {
 			this.probes = [];
-			this.selected = null;
+			this.choose(null);
 			this.clearChoice();
 			this.restarts++;
 		}

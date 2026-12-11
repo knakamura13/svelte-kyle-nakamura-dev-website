@@ -47,6 +47,8 @@ const FLOOR_SYMBOLS = 0.02;
 export interface AirflowSceneParams extends SessionParams, SelectionParams {
 	/** A device the HUD is carrying, which a click puts down instead of choosing what is under it. */
 	carry: object | null;
+	/** Whether the chosen thing's context menu is open, hanging beside it in the world. */
+	menu: boolean;
 	plans: readonly HomePlan[];
 	models: readonly DeviceModel[];
 	/** Pins a probe at a point of the slice. Returns its id, or null when the home already holds the most it allows. */
@@ -63,6 +65,9 @@ export interface AirflowSceneParams extends SessionParams, SelectionParams {
 	selected: string | null;
 	drag: DragPreview | null;
 	selectDevice(id: string | null): void;
+	/** The ring of the chosen device's gizmo under the pointer, for the cursor, its tooltip and its hover colour; null for none. */
+	handle: 'turn' | 'tilt' | null;
+	hoverHandle(part: 'turn' | 'tilt' | null): void;
 	/** Moves a placed device to where the pointer took it, turns it to face a bearing, aims it up or down. Each says what it did, politely, once the visitor stops. */
 	moveDevice(id: string, x: number, z: number): string | null;
 	turnDevice(id: string, yaw: number): void;
@@ -191,7 +196,9 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 			// A double click flies to the floor of the Home under the pointer.
 			floorAt: (ndc) => pointOnPlane(camera, ndc, 0, house.plan),
 			// On a phone the Home is framed in the screen the HUD leaves it.
-			frame: () => params.bridge.frame ?? null
+			frame: () => params.bridge.frame ?? null,
+			// A context menu hangs beside its thing in the world, so the camera holds still under it.
+			edgePan: () => !params.menu
 		},
 		house.home.bounds
 	);
@@ -278,9 +285,9 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		cursorMoved: (point, reading) => params.announce(describeCursor(roomAt(house.plan, point.x, point.z)?.name ?? null, point, reading, params.view.units)),
 		refused: (action, point, reading) => params.announce(describeRefusal(action, roomAt(house.plan, point.x, point.z)?.name ?? null, reading)),
 		grab: (at) => editor.grabAt(at, params.selected),
-		dragGrab: (grab, at, phase) => {
+		dragGrab: (grab, at, phase, free) => {
 			const held = grab as Grab;
-			editor.dragTo(held, at, phase, params.setup.devices.find((d) => d.id === held.id));
+			editor.dragTo(held, at, phase, params.setup.devices.find((d) => d.id === held.id), free);
 		}
 	});
 
@@ -293,6 +300,8 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		},
 		select: (target, menu) => params.select(target, menu),
 		hover: (target) => params.hover(target),
+		handleAt: (at) => editor.handleAt(at, params.selected),
+		hoverHandle: (part) => params.hoverHandle(part),
 		carrying: () => !!params.carry
 	});
 
@@ -409,6 +418,7 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 
 			// A device's ring and arrow lie round its feet.
 			devices.update(setup.devices, session.simTime, FLOOR_SYMBOLS, params.selected);
+			editor.setHover(params.handle);
 			editor.update(setup.devices.find((d) => d.id === params.selected));
 			if (selection.update(dt, reduced)) moving = true;
 			markers.syncProbes(params.probes, readout.probes, view.units);

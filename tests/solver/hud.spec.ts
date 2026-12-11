@@ -12,7 +12,7 @@ import { CUT_HEIGHT, DOWN_HEIGHT, type WallMode } from '../../src/lib/experiment
 import { LIMITS, blankSetup, type DeviceState } from '../../src/lib/experiments/airflow/state';
 import { formatSpeed } from '../../src/lib/experiments/airflow/units';
 import { vectorToBearing } from '../../src/lib/experiments/airflow/directionWords';
-import { carryHint, isClick, turnCarried } from '../../src/lib/experiments/airflow/ui/hud/carry';
+import { FINE_TURN, WHEEL_NOTCH, carryHint, isClick, turnCarried, wheelSteps } from '../../src/lib/experiments/airflow/ui/hud/carry';
 import { cardLines, inTab, towardMiddle } from '../../src/lib/experiments/airflow/ui/hud/catalog';
 import { bearingFromPointer, dialPoint, dialRotation, snapBearing, stepBearing, windWords } from '../../src/lib/experiments/airflow/ui/hud/compass';
 import { ROOM_TINTS, homeCard, planThumbnail } from '../../src/lib/experiments/airflow/ui/hud/homes';
@@ -459,6 +459,28 @@ test.describe('carrying a device in from the catalog', () => {
 		expect(carryHint({ ok: false, reason: 'That spot is in a wall.' }, false, false)).toMatchObject({ tone: 'refused', detail: 'That spot is in a wall.' });
 		expect(carryHint({ ok: true, reason: null }, true, false).title).toBe('Let go to put it here');
 		expect(carryHint({ ok: true, reason: null }, false, false).title).toBe('Click to put it here');
+	});
+
+	test('each wheel notch turns it one step, a trackpad’s small scrolls add up to a notch, and Shift turns a fine step', () => {
+		const wheel = (deltaY: number, extra: Partial<WheelEvent> = {}) => ({ deltaX: 0, deltaY, deltaMode: 0, shiftKey: false, ...extra });
+		// A mouse's notch, whatever size the browser gives it, is one step: down turns clockwise, up anticlockwise.
+		expect(wheelSteps(0, wheel(100))).toEqual({ steps: 1, rest: 0 });
+		expect(wheelSteps(0, wheel(-240))).toEqual({ steps: -1, rest: 0 });
+		expect(wheelSteps(0, wheel(3, { deltaMode: 1 })), 'Firefox’s three lines').toEqual({ steps: 1, rest: 0 });
+		// A trackpad's small scrolls add up, and a turn the other way starts over.
+		let rest = 0;
+		let steps = 0;
+		for (let i = 0; i < 9; i++) ({ steps, rest } = wheelSteps(rest, wheel(WHEEL_NOTCH / 10)));
+		expect(steps).toBe(0);
+		({ steps, rest } = wheelSteps(rest, wheel(WHEEL_NOTCH / 10)));
+		expect({ steps, rest }).toEqual({ steps: 1, rest: 0 });
+		expect(wheelSteps(WHEEL_NOTCH * 0.9, wheel(-WHEEL_NOTCH / 10))).toEqual({ steps: 0, rest: -WHEEL_NOTCH / 10 });
+		// With Shift held a browser may send the scroll sideways.
+		expect(wheelSteps(0, wheel(0, { deltaX: 100, shiftKey: true }))).toEqual({ steps: 1, rest: 0 });
+		expect(wheelSteps(0, wheel(0, { deltaX: 100 })), 'a sideways scroll without Shift turns nothing').toEqual({ steps: 0, rest: 0 });
+		// The step: a notch turns TURN_STEP, Shift FINE_TURN.
+		expect(turnCarried(90, null, 1)).toBe(135);
+		expect(turnCarried(90, null, -1, FINE_TURN)).toBe(85);
 	});
 });
 

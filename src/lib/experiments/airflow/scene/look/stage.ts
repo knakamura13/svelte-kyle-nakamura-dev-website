@@ -554,7 +554,9 @@ export class AirflowStage implements StageHost {
 			yaw: String(controls.yawDegrees),
 			pitch: String(controls.pitchDegrees),
 			zoom: controls.goal.zoom.toFixed(2),
-			focus: `${controls.goal.x.toFixed(2)},${controls.goal.z.toFixed(2)}`
+			focus: `${controls.goal.x.toFixed(2)},${controls.goal.z.toFixed(2)}`,
+			// The visitor's own turns, for the camera hint: a new Home or a share link turns the camera too, but is not one.
+			turned: controls.turns ? 'true' : 'false'
 		};
 		// Written with the camera's marks, so `ended` is never seen beside a camera short of the drift's end.
 		if (slot.drift) marks.opening = slot.drift;
@@ -585,6 +587,8 @@ export class AirflowStage implements StageHost {
 		const fingers = new Map<number, { x: number; y: number }>();
 		/** Fingers that have made a pinch: the camera's until they lift, and the tools see no more of them. */
 		const pinched = new Set<number>();
+		/** Left presses the tools did not claim, and where each began: one that becomes a drag (`SceneInput.drags`) pans the camera from there. */
+		const grabs = new Map<number, { x: number; y: number }>();
 
 		// Anything the visitor does (a click or a touch anywhere, a key, the wheel) takes the camera from the opening at once: the drift
 		// stops where it is, before the input itself is handled, so the input moves the camera from there.
@@ -601,6 +605,7 @@ export class AirflowStage implements StageHost {
 			// The press itself focuses the world (its mousedown focuses the nearest focusable thing, the view), so the keys reach the camera
 			// after a click. Focusing it from here instead would count as a script's focus, which Chrome rings as if it came from the keyboard:
 			// a blue frame round the whole window after every first click.
+			edge(null);
 			const ndc = this.ndc(event, canvas);
 			const mouse = event.pointerType === 'mouse';
 			if (event.pointerType === 'touch') fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
@@ -643,25 +648,49 @@ export class AirflowStage implements StageHost {
 				return;
 			}
 			// A finger the tools did not take pans the camera (two pinch and twist). A left press the tools did not take stays theirs to
-			// time (a click pins, a hold releases smoke), and is reported as it moves and lifts.
+			// time (a click pins, a hold releases smoke), and is reported as it moves and lifts; once they call it a drag, it pans.
 			if (!mouse && controls.pointerDown(event)) {
 				slot.camera.add(event.pointerId);
 				view.dataset.dragging = 'true';
 			}
+			if (mouse) grabs.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			canvas.setPointerCapture?.(event.pointerId);
 			this.invalidate();
 		});
 
+		/**
+		 * A mouse resting near the world's edge pans the camera (`SimsCamera.setEdge`); a button held, a finger or leaving the world stops it.
+		 * The opening's drift has the camera until it ends or the visitor takes it.
+		 */
+		const edge = (event: PointerEvent | null) => {
+			let at: { x: number; y: number } | null = null;
+			if (event && event.pointerType === 'mouse' && !event.buttons && !slot.opening) {
+				const box = canvas.getBoundingClientRect();
+				at = { x: event.clientX - box.left, y: event.clientY - box.top };
+			}
+			if (controls.setEdge(at)) this.invalidate();
+		};
 		on(canvas, 'pointermove', (event) => {
+			edge(event);
 			const ndc = this.ndc(event, canvas);
 			if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (!pinched.has(event.pointerId)) world.input.pointer('move', event, ndc);
+			// The pan starts where the press began, not where the slop was passed, so it moves the floor as far as the pointer went.
+			const grab = grabs.get(event.pointerId);
+			if (grab && world.input.drags?.(event.pointerId)) {
+				grabs.delete(event.pointerId);
+				if (controls.pointerDown({ pointerId: event.pointerId, pointerType: 'mouse', button: 1, altKey: false, clientX: grab.x, clientY: grab.y })) {
+					slot.camera.add(event.pointerId);
+					view.dataset.dragging = 'true';
+				}
+			}
 			if (slot.claimed !== event.pointerId) controls.pointerMove(event);
 			this.invalidate();
 		});
 
 		const end = (event: PointerEvent) => {
 			fingers.delete(event.pointerId);
+			grabs.delete(event.pointerId);
 			if (pinched.delete(event.pointerId)) {
 				controls.pointerUp(event);
 				slot.camera.delete(event.pointerId);
@@ -682,10 +711,15 @@ export class AirflowStage implements StageHost {
 			if (!slot.camera.size) delete view.dataset.dragging;
 			this.invalidate();
 		};
-		on(canvas, 'pointerup', end);
+		on(canvas, 'pointerup', (event) => {
+			end(event);
+			// A mouse let go in the edge band pans on from there, without waiting for it to move.
+			edge(event);
+		});
 		on(canvas, 'pointercancel', end);
 
 		on(canvas, 'pointerleave', (event) => {
+			edge(null);
 			if (slot.claimed !== null) return;
 			world.input.pointer('leave', event, this.ndc(event, canvas));
 			this.invalidate();
@@ -723,8 +757,15 @@ export class AirflowStage implements StageHost {
 		const letGo = () => {
 			controls.releaseKeys();
 			controls.release();
+			edge(null);
 		};
 		on(window, 'blur', letGo);
+		// A hidden tab draws nothing, and the pointer may be anywhere when it comes back.
+		const hide = () => {
+			if (document.hidden) edge(null);
+		};
+		document.addEventListener('visibilitychange', hide);
+		slot.undo.push(() => document.removeEventListener('visibilitychange', hide));
 		on(view, 'blur', () => controls.releaseKeys());
 	}
 }

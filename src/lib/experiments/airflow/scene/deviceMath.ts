@@ -42,6 +42,15 @@ export function yawFromPointer(centre: PlanPoint, hit: PlanPoint) {
 	return wrapDegrees((Math.atan2(dx, -dz) * 180) / Math.PI);
 }
 
+/** The steps the gizmo's rings snap to, degrees: the turn ring and the aim ring. Shift drags them freely. */
+export const TURN_SNAP = 15;
+export const AIM_SNAP = 5;
+
+/** An angle to the nearest `step` degrees, or as it is when `free`. */
+export function snapAngle(degrees: number, step: number, free = false) {
+	return free ? degrees : Math.round(degrees / step) * step;
+}
+
 /** Resolution of the tilt search, degrees. */
 const TILT_STEP = 0.25;
 

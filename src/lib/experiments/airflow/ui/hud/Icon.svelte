@@ -65,7 +65,9 @@
 		door: [{ d: 'M6.5 20V4.8a.8.8 0 0 1 .8-.8h9.4a.8.8 0 0 1 .8.8V20' }, { d: 'M4 20h16' }, { circle: [14.6, 12.4, 0.9], fill: true }],
 		window: [{ d: 'M6 4h12a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H6a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z' }, { d: 'M12 4v16M5 12h14' }],
 		grip: [{ circle: [9, 7, 1.3], fill: true }, { circle: [15, 7, 1.3], fill: true }, { circle: [9, 12, 1.3], fill: true }, { circle: [15, 12, 1.3], fill: true }, { circle: [9, 17, 1.3], fill: true }, { circle: [15, 17, 1.3], fill: true }],
-		target: [{ circle: [12, 12, 6.5] }, { d: 'M12 2.8v4M12 17.2v4M2.8 12h4M17.2 12h4' }, { circle: [12, 12, 1.3], fill: true }]
+		target: [{ circle: [12, 12, 6.5] }, { d: 'M12 2.8v4M12 17.2v4M2.8 12h4M17.2 12h4' }, { circle: [12, 12, 1.3], fill: true }],
+		mouse: [{ d: 'M12 3.5a5.5 5.5 0 0 1 5.5 5.5v6a5.5 5.5 0 0 1-11 0V9A5.5 5.5 0 0 1 12 3.5z' }, { d: 'M12 7v3' }],
+		rotate: [{ d: 'M19 12a7 7 0 1 1-2.05-4.95' }, { d: 'M17.4 3.6v3.9h-3.9' }]
 	} satisfies Record<string, Stroke[]>;
 
 	export type IconName = keyof typeof ICONS;

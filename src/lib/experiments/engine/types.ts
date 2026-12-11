@@ -26,6 +26,11 @@ export interface SceneInput {
 	 * from a drag while the rig orbits; hover is 'move' with no button; 'leave' arrives when the pointer leaves the Stage.
 	 */
 	pointer(phase: PointerPhase, event: PointerEvent, ndc: { x: number; y: number }): boolean;
+	/**
+	 * Whether an unclaimed press has become a drag the scene does nothing with (it wandered past the click slop and is no hold the
+	 * scene acts on), so the Stage may pan the camera with it. Absent: never.
+	 */
+	drags?(pointerId: number): boolean;
 	/** Keys while the Stage has focus, key presses and releases alike (`event.type`). Return true to use a press; the rig then ignores it. */
 	key?(event: KeyboardEvent): boolean;
 	/** The touch-action the canvas should have right now: 'pan-y' lets a vertical swipe scroll the page, 'none' keeps a drag for the scene. */

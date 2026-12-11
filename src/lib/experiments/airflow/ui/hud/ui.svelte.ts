@@ -6,8 +6,8 @@ import type { Insets } from './layout';
  * much of the window the panels cover. The simulation's state stays in `AirflowExperience`; this is only how the HUD is laid out.
  */
 
-/** The large panels, one at a time: About (the explainer) and Advanced. */
-export type HudPanel = 'about' | 'advanced' | null;
+/** The large panels, one at a time: About (the explainer), Advanced, and the camera's controls. */
+export type HudPanel = 'about' | 'advanced' | 'controls' | null;
 
 /** The small menus that drop from a button, one at a time: the Home picker, the Scenario menu, the weather's details, and the phone's View sheet. */
 export type HudPopover = 'home' | 'scenario' | 'weather' | 'view' | null;
