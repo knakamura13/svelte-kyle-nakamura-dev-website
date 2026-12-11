@@ -245,11 +245,13 @@ test.describe('a left drag on empty floor (#109)', () => {
 		// A drag from just outside pans the camera and takes nothing.
 		const before = await focus(page);
 		await page.mouse.down();
-		await page.mouse.move(outside.x + 20, outside.y, { steps: 6 });
-		await page.mouse.move(outside.x + 40, outside.y, { steps: 6 });
+		await page.mouse.move(outside.x + 60, outside.y + 40, { steps: 6 });
+		await expect(view(page), 'the drag is the camera’s').toHaveAttribute('data-dragging', 'true');
+		await page.mouse.move(outside.x + 140, outside.y + 90, { steps: 6 });
 		await page.mouse.up();
+		await expect(view(page)).not.toHaveAttribute('data-dragging', 'true');
+		await expect.poll(() => focus(page), 'the camera panned').not.toBe(before);
 		await expect(hud(page)).not.toHaveAttribute('data-selection', /./);
-		expect(await focus(page), 'the camera panned').not.toBe(before);
 	});
 });
 
@@ -515,5 +517,49 @@ test.describe('turning a fan (#112)', () => {
 		await page.mouse.move(at.x + 1, at.y);
 		await expect(hud(page)).toHaveAttribute('data-handle', part);
 		await expect(page.locator('.label[data-ring]')).toContainText(part === 'turn' ? 'Turn ring' : 'Aim ring');
+	});
+
+	test('a ring under a still mouse is let go once another fan is added from the catalog, or its fan is removed, from the keyboard', async ({ page }) => {
+		await open(page);
+		const first = await placeFan(page);
+		const points = await grid(page, { x: 0.1, y: 0.15 }, { x: 0.75, y: 0.9 }, { x: 0.018, y: 0.02 });
+		const ring = points[(await readAt(page, points, 'data-handle')).indexOf('turn')];
+		expect(ring, `a turn ring of ${first}`).toBeTruthy();
+		await page.mouse.move(ring.x, ring.y);
+		await expect(hud(page)).toHaveAttribute('data-handle', 'turn');
+		await expect(page.locator('.label[data-ring]')).toContainText('Turn ring');
+
+		// Another fan from the catalog, with the keys: the mouse stays on the first fan's ring, which is no longer drawn.
+		const second = await placeFan(page);
+		expect(second).not.toBe(first);
+		await expect(hud(page)).not.toHaveAttribute('data-handle', /./);
+		await expect(page.locator('.label[data-ring]')).toHaveCount(0);
+
+		// The second fan's turn ring, at a point its menu leaves in view once a still click there opens it.
+		const parts = await readAt(page, points, 'data-handle');
+		let at: Point | undefined;
+		for (const [i, point] of points.entries()) {
+			if (parts[i] !== 'turn') continue;
+			await page.mouse.move(point.x, point.y);
+			await page.mouse.down();
+			await page.mouse.up();
+			await expect(hud(page)).toHaveAttribute('data-menu', '');
+			const shown = await page.evaluate(({ x, y }) => document.elementFromPoint(x, y)?.tagName === 'CANVAS', point);
+			if (shown && (await hud(page).getAttribute('data-handle')) === 'turn') {
+				at = point;
+				break;
+			}
+			await page.keyboard.press('Escape');
+		}
+		expect(at, `a turn ring of ${second} clear of its menu`).toBeTruthy();
+		await expect(page.locator('.label[data-ring]')).toContainText('Turn ring');
+
+		// Remove it from its menu with the keys: the mouse stays where the ring was, over empty floor now.
+		await hud(page).getByRole('button', { name: 'Remove', exact: true }).focus();
+		await page.keyboard.press('Enter');
+		await expect(live(page)).toHaveText(`${boxFan.name} removed.`);
+		await expect(hud(page)).not.toHaveAttribute('data-handle', /./);
+		await expect(page.locator('.label[data-ring]')).toHaveCount(0);
+		await expect.poll(() => cursor(page), 'the open hand over the floor where the ring was').toBe('grab');
 	});
 });

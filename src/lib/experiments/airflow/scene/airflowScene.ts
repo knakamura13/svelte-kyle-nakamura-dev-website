@@ -65,7 +65,8 @@ export interface AirflowSceneParams extends SessionParams, SelectionParams {
 	selected: string | null;
 	drag: DragPreview | null;
 	selectDevice(id: string | null): void;
-	/** The ring of the chosen device's gizmo under the pointer, for the cursor and its tooltip. */
+	/** The ring of the chosen device's gizmo under the pointer, for the cursor, its tooltip and its hover colour; null for none. */
+	handle: 'turn' | 'tilt' | null;
 	hoverHandle(part: 'turn' | 'tilt' | null): void;
 	/** Moves a placed device to where the pointer took it, turns it to face a bearing, aims it up or down. Each says what it did, politely, once the visitor stops. */
 	moveDevice(id: string, x: number, z: number): string | null;
@@ -300,10 +301,7 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		select: (target, menu) => params.select(target, menu),
 		hover: (target) => params.hover(target),
 		handleAt: (at) => editor.handleAt(at, params.selected),
-		hoverHandle: (part) => {
-			editor.setHover(part);
-			params.hoverHandle(part);
-		},
+		hoverHandle: (part) => params.hoverHandle(part),
 		carrying: () => !!params.carry
 	});
 
@@ -420,6 +418,7 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 
 			// A device's ring and arrow lie round its feet.
 			devices.update(setup.devices, session.simTime, FLOOR_SYMBOLS, params.selected);
+			editor.setHover(params.handle);
 			editor.update(setup.devices.find((d) => d.id === params.selected));
 			if (selection.update(dt, reduced)) moving = true;
 			markers.syncProbes(params.probes, readout.probes, view.units);

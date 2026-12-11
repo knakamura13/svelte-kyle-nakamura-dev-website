@@ -185,7 +185,7 @@ export class AirflowExperience extends Experience {
 			return made.reason;
 		}
 		this.setup.devices.push(made.device);
-		this.selected = made.device.id;
+		this.choose(made.device.id);
 		this.selection = { kind: 'device', id: made.device.id };
 		this.menu = false;
 		this.scenario = null;
@@ -198,7 +198,7 @@ export class AirflowExperience extends Experience {
 		const index = this.setup.devices.findIndex((d) => d.id === id);
 		if (index < 0) return;
 		const [removed] = this.setup.devices.splice(index, 1);
-		if (this.selected === id) this.selected = null;
+		if (this.selected === id) this.choose(null);
 		this.forget({ kind: 'device', id });
 		this.scenario = null;
 		this.announce(`${this.modelOf(removed)?.name ?? 'Device'} removed.`);
@@ -215,7 +215,7 @@ export class AirflowExperience extends Experience {
 
 	/** Chooses a device (its handles show), or none. The HUD's selection follows: a device chosen on the Stage is the HUD's choice too. */
 	selectDevice(id: string | null) {
-		this.selected = id;
+		this.choose(id);
 		if (id) {
 			if (!sameTarget(this.selection, { kind: 'device', id })) this.menu = false;
 			this.selection = { kind: 'device', id };
@@ -245,7 +245,7 @@ export class AirflowExperience extends Experience {
 		if ('reason' in made) return refuse(made.reason);
 		if (yaw !== undefined && placed.placement.yaw === undefined) made.device.yaw = wrapDegrees(yaw);
 		this.setup.devices.push(made.device);
-		this.selected = made.device.id;
+		this.choose(made.device.id);
 		this.selection = { kind: 'device', id: made.device.id };
 		this.menu = false;
 		this.scenario = null;
@@ -475,11 +475,17 @@ export class AirflowExperience extends Experience {
 	select(target: Target | null, menu = false) {
 		this.selection = target;
 		this.menu = !!target && menu;
-		const selected = target?.kind === 'device' ? target.id : null;
-		// Another device has other rings, or none: the pointer is over them only once it moves again. The same device keeps its rings.
-		if (selected !== this.selected) this.handle = null;
-		this.selected = selected;
+		this.choose(target?.kind === 'device' ? target.id : null);
 		this.wake();
+	}
+
+	/**
+	 * Every change of the chosen device goes through here. Another device has other rings, or none, so the ring under the pointer is
+	 * forgotten until the pointer moves again; the same device keeps its rings.
+	 */
+	private choose(id: string | null) {
+		if (id !== this.selected) this.handle = null;
+		this.selected = id;
 	}
 
 	/** The gizmo's ring under the pointer now, or null. */
@@ -546,7 +552,7 @@ export class AirflowExperience extends Experience {
 		this.setup = clone(this.starting);
 		this.scenario = this.startingScenario;
 		this.probes = [];
-		this.selected = null;
+		this.choose(null);
 		this.clearChoice();
 		this.restarts++;
 		this.announce('Back to the start.');
@@ -573,7 +579,7 @@ export class AirflowExperience extends Experience {
 		this.startingSmoke = scenario.smoke ?? 0;
 		this.startingScenario = id;
 		this.probes = [];
-		this.selected = null;
+		this.choose(null);
 		this.clearChoice();
 		this.scenario = id;
 		this.restarts++;
@@ -592,7 +598,7 @@ export class AirflowExperience extends Experience {
 		this.startingScenario = null;
 		this.startingSmoke = 0;
 		this.probes = [];
-		this.selected = null;
+		this.choose(null);
 		this.clearChoice();
 		this.scenario = null;
 		this.restarts++;
@@ -602,7 +608,7 @@ export class AirflowExperience extends Experience {
 	private afterChange(message: string, restart = false) {
 		if (restart) {
 			this.probes = [];
-			this.selected = null;
+			this.choose(null);
 			this.clearChoice();
 			this.restarts++;
 		}
