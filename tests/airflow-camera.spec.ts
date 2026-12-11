@@ -367,6 +367,34 @@ test.describe('the camera’s controls (#111)', () => {
 		await expect(hint(page)).toHaveCount(0);
 	});
 
+	test('the Q key, a turn of the visitor’s own, puts the hint away for good too', async ({ page }) => {
+		await open(page);
+		await expect(hint(page)).toBeVisible({ timeout: 10_000 });
+		await view(page).focus();
+		await page.keyboard.press('q');
+		await expect(hint(page)).toHaveCount(0);
+		expect(await page.evaluate(() => localStorage.getItem('airflow:camera-hint-gone'))).not.toBeNull();
+	});
+
+	test('a change of home turns the camera, but the visitor did not, so the hint stays and comes back on the next visit', async ({ page }) => {
+		// The page's own view, not the share link's: the link already faces the way the Studio does.
+		await page.goto('/experiments/airflow?cell=0.3');
+		await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+		await expect(hint(page)).toBeVisible({ timeout: 10_000 });
+		const yaw = await view(page).getAttribute('data-yaw');
+		await page.getByRole('button', { name: /^Scenario:/ }).click();
+		await page.locator('#hud-scenarios').getByRole('button', { name: /^The smoky day/ }).click();
+		await expect(page.getByRole('button', { name: /^Home:/ })).toHaveAttribute('aria-label', 'Home: Studio');
+		await expect(view(page), 'the new home turned the camera').not.toHaveAttribute('data-yaw', yaw ?? '');
+		await page.waitForTimeout(500);
+		expect(await page.evaluate(() => localStorage.getItem('airflow:camera-hint-gone')), 'nothing stored').toBeNull();
+		await page.keyboard.press('Escape');
+		await expect(hint(page)).toBeVisible();
+		await page.reload();
+		await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+		await expect(hint(page), 'back on the next visit').toBeVisible({ timeout: 10_000 });
+	});
+
 	test('waits for the opening’s drift to end', async ({ page }) => {
 		await page.emulateMedia({ reducedMotion: 'no-preference' });
 		await page.goto('/experiments/airflow?cell=0.3');

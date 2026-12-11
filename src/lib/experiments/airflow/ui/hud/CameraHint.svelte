@@ -66,19 +66,16 @@
 		touch = matchMedia(TOUCH_QUERY).matches;
 		const view = document.querySelector<HTMLElement>('.stage-view');
 		if (!view || gone) return;
-		/** The camera's heading once the drift has let go of it: a turn from there is the visitor's own. */
-		let heading: string | null = null;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		const read = () => {
-			if (view.dataset.opening === 'playing' || view.dataset.state !== 'live') return;
-			if (heading === null) {
-				heading = view.dataset.yaw ?? null;
-				timer = setTimeout(() => (due = true), DELAY);
-			} else if (view.dataset.yaw !== heading && !gone) dismiss();
+			// A turn of the visitor's own (`data-turned`, from the camera's input): a new Home, Home or a share link turns the camera too.
+			if (view.dataset.turned === 'true' && !gone) dismiss();
+			if (gone || timer || view.dataset.opening === 'playing' || view.dataset.state !== 'live') return;
+			timer = setTimeout(() => (due = true), DELAY);
 		};
 		read();
 		const observer = new MutationObserver(read);
-		observer.observe(view, { attributes: true, attributeFilter: ['data-opening', 'data-yaw', 'data-state'] });
+		observer.observe(view, { attributes: true, attributeFilter: ['data-opening', 'data-turned', 'data-state'] });
 		return () => {
 			observer.disconnect();
 			clearTimeout(timer);

@@ -379,3 +379,54 @@ test('the cursor calls a fan the fan wherever a press takes hold of it, its floo
 	}
 	expect(missed, 'where a press takes the fan but the cursor shows the floor').toEqual([]);
 });
+
+test('a press on a fan or purifier beside the chosen fan takes that device, not the chosen fan’s ring, and the cursor says so', () => {
+	const models = new Map(DEVICE_MODELS.map((m) => [m.id, m]));
+	const of = (kind: DeviceModel['kind']) => DEVICE_MODELS.find((m) => m.kind === kind)!;
+	const camera = new PerspectiveCamera(30, 1.5, 0.1, 400);
+	camera.position.set(6, 16, 21);
+	camera.lookAt(6, 0, 4);
+	camera.updateProjectionMatrix();
+	camera.updateMatrixWorld(true);
+	const device = (id: string, model: DeviceModel, x: number): DeviceState => ({ id, model: model.id, x, z: 4, y: 0, yaw: 0, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } });
+	const fan = of('box-fan');
+	const chosen = device('A', fan, 3);
+	const meshes = new DeviceMeshes(models);
+	const floor = new Mesh(new PlaneGeometry(40, 40), new MeshBasicMaterial());
+	floor.rotation.x = -Math.PI / 2;
+	floor.updateMatrixWorld(true);
+	const host: EditorHost = { camera, devices: meshes, models, height: () => 600, surfaces: () => [floor], footprint: () => ({ width: 12, depth: 8 }), select() {}, move() {}, turn() {}, aim() {} };
+	const editor = new DeviceEditor(host);
+	const seen: { hovered: Target | null; handle: 'turn' | 'tilt' | null } = { hovered: null, handle: null };
+	const tools = new ToolInput({ pointer: () => false } as never, {
+		tool: () => 'select',
+		pickAt: () => null,
+		grab: (at) => {
+			const grab = editor.grabAt(at, 'A');
+			return grab && { device: grab.id, body: grab.part === 'body' };
+		},
+		select() {},
+		hover: (target) => (seen.hovered = target),
+		handleAt: (at) => editor.handleAt(at, 'A'),
+		hoverHandle: (part) => (seen.handle = part)
+	});
+	const wrong: string[] = [];
+	for (const model of [of('box-fan'), of('air-purifier')])
+		for (const apart of [0.65, 0.9, 1.4]) {
+			const other = device('B', model, chosen.x + apart);
+			meshes.update([chosen, other], 0, 1.1, 'A');
+			meshes.group.updateMatrixWorld(true);
+			editor.update(chosen);
+			editor.group.updateMatrixWorld(true);
+			const [, y] = headPosition(model, other);
+			const p = new Vector3(other.x, y * 0.5, other.z).project(camera);
+			const at = { x: p.x, y: p.y };
+			// The band reaches it: with nothing chosen, the point is a press on the other device.
+			expect(editor.grabAt(at, null), `${model.kind} ${apart} m away, nothing chosen`).toEqual({ part: 'body', id: 'B' });
+			const grab = editor.grabAt(at, 'A');
+			tools.pointer('move', { pointerType: 'mouse', pointerId: 1, clientX: 0, clientY: 0 } as PointerEvent, at);
+			if (grab?.part !== 'body' || grab.id !== 'B' || seen.handle || seen.hovered?.id !== 'B')
+				wrong.push(`${model.kind} ${apart} m away: press ${JSON.stringify(grab)}, ring under the cursor ${seen.handle}, hovered ${seen.hovered?.id}`);
+		}
+	expect(wrong, 'where the chosen fan’s ring took a press on another device').toEqual([]);
+});

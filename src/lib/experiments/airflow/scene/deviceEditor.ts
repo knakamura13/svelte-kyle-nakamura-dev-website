@@ -123,13 +123,13 @@ export class DeviceEditor {
 
 	/**
 	 * Which ring of the chosen device's gizmo is at `at` (normalized device coordinates), or null: the one whose line, as drawn on screen,
-	 * passes within `HIT_PIXELS` of the pointer, whatever angle the camera sees it at. Where they cross, the nearer line takes it. The aim
-	 * ring stands up through the device, so its band crosses the device on screen: there the device itself is under the pointer, and a
-	 * press takes it to move, as it does when it is not chosen.
+	 * passes within `HIT_PIXELS` of the pointer, whatever angle the camera sees it at. Where they cross, the nearer line takes it. Where any
+	 * device is under the pointer, the chosen one or a neighbour inside the band, the device takes the press to move and no ring does: the
+	 * aim ring stands up through the chosen device, and the turn ring's band can reach a fan or purifier beside it.
 	 */
 	handleAt(at: { x: number; y: number }, chosen: string | null): 'turn' | 'tilt' | null {
 		if (!chosen || !this.handles.visible) return null;
-		if (this.deviceAt(at) === chosen) return null;
+		if (this.deviceAt(at)) return null;
 		const camera = this.host.camera;
 		const height = this.host.height();
 		const width = height * camera.aspect;

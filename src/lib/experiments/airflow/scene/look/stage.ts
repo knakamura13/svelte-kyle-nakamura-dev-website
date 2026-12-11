@@ -554,7 +554,9 @@ export class AirflowStage implements StageHost {
 			yaw: String(controls.yawDegrees),
 			pitch: String(controls.pitchDegrees),
 			zoom: controls.goal.zoom.toFixed(2),
-			focus: `${controls.goal.x.toFixed(2)},${controls.goal.z.toFixed(2)}`
+			focus: `${controls.goal.x.toFixed(2)},${controls.goal.z.toFixed(2)}`,
+			// The visitor's own turns, for the camera hint: a new Home or a share link turns the camera too, but is not one.
+			turned: controls.turns ? 'true' : 'false'
 		};
 		// Written with the camera's marks, so `ended` is never seen beside a camera short of the drift's end.
 		if (slot.drift) marks.opening = slot.drift;

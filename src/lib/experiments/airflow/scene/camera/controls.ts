@@ -131,6 +131,8 @@ export class SimsCamera {
 	private edge: { right: number; forward: number } | null = null;
 	/** True once the visitor has moved the camera, so a scene can stop an opening drift. */
 	touched = false;
+	/** How many times the visitor has turned the camera themself: a right or Alt drag, Q or E, a twist. A new Home, Home or a share link is not counted. */
+	turns = 0;
 
 	constructor(
 		private readonly camera: PerspectiveCamera,
@@ -281,7 +283,9 @@ export class SimsCamera {
 				const spread = Math.hypot(a.x - b.x, a.y - b.y);
 				const angle = Math.atan2(b.y - a.y, b.x - a.x);
 				if (this.pinch.spread > 1) this.setZoom(this.pinch.zoom - Math.log(spread / this.pinch.spread) / Math.log(PINCH_RATIO));
-				this.goal.yaw = this.pinch.yaw - (angle - this.pinch.angle);
+				const yaw = this.pinch.yaw - (angle - this.pinch.angle);
+				if (yaw !== this.goal.yaw) this.turns++;
+				this.goal.yaw = yaw;
 				return true;
 			}
 		}
@@ -292,6 +296,7 @@ export class SimsCamera {
 		drag.x = event.clientX;
 		drag.y = event.clientY;
 		if (drag.kind === 'turn') {
+			if (dx) this.turns++;
 			this.goal.yaw -= dx * TURN_PER_PX;
 			this.goal.tilt = clampTilt(this.goal.tilt + dy * TILT_PER_PX, this.goal.zoom);
 		} else {
@@ -416,9 +421,11 @@ export class SimsCamera {
 			case 'right':
 				return this.moveFocus(speed, 0);
 			case 'turn-left':
+				this.turns++;
 				this.goal.yaw += TURN_SPEED * seconds;
 				return;
 			case 'turn-right':
+				this.turns++;
 				this.goal.yaw -= TURN_SPEED * seconds;
 				return;
 			default:
