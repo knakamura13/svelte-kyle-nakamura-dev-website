@@ -58,7 +58,7 @@ type Point = { x: number; y: number };
 /**
  * What the HUD's `attribute` reads with the mouse over each of `points`, in one round trip: a scan by `page.mouse` takes minutes on CI's
  * machines. The Stage takes these moves as the mouse's (its hover is picked on each move), and the HUD's attribute is read once Svelte has
- * flushed. The mouse is left where it was: move it to the point found.
+ * flushed, without waiting for a frame. The mouse is left where it was: move it to the point found.
  */
 const readAt = (page: Page, points: Point[], attribute: string) =>
 	page.evaluate(
@@ -68,7 +68,9 @@ const readAt = (page: Page, points: Point[], attribute: string) =>
 			const values: (string | null)[] = [];
 			for (const { x, y } of points) {
 				canvas.dispatchEvent(new PointerEvent('pointermove', { clientX: x, clientY: y, pointerId: 1, pointerType: 'mouse', isPrimary: true, bubbles: true }));
-				await new Promise((resolve) => setTimeout(resolve));
+				// Svelte writes the HUD in a microtask: wait for that, not a task, which would let a frame render between points.
+				await Promise.resolve();
+				await Promise.resolve();
 				values.push(hud.getAttribute(attribute));
 			}
 			return values;

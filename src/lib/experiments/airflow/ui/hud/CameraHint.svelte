@@ -26,14 +26,39 @@
 	let gone = $state(true);
 	let due = $state(false);
 	let touch = $state(false);
+	/** How many presses are down on the page: the bubble does not come up under one, whose lift would then land on it rather than on the world. */
+	let pressing = $state(0);
 	const rows = $derived(touch ? TOUCH_HINT : MOUSE_HINT);
 	const revealed = $derived(!loading || loading.phase !== 'loading');
-	const shown = $derived(due && !gone && !experience.menu && !ui.popover && !ui.panel && !ui.inspector && !experience.carry);
+	const blocked = $derived(!!experience.menu || !!ui.popover || !!ui.panel || ui.inspector || !!experience.carry);
+	let shown = $state(false);
+	// Hidden at once when something is in the way, it comes back only between presses.
+	$effect(() => {
+		const show = due && !gone && !blocked;
+		if (!show) shown = false;
+		else if (!pressing) shown = true;
+	});
 
 	function dismiss() {
 		gone = true;
 		memory.remember();
 	}
+
+	onMount(() => {
+		const down = new Set<number>();
+		const press = (event: PointerEvent) => (pressing = down.add(event.pointerId).size);
+		// After the press's click, which would otherwise land on the bubble.
+		const lift = (event: PointerEvent) => setTimeout(() => (down.delete(event.pointerId), (pressing = down.size)));
+		// Before the listeners that close a menu on a press (a popover's adds its own once open), so the press counts before the bubble may show.
+		addEventListener('pointerdown', press, true);
+		addEventListener('pointerup', lift, true);
+		addEventListener('pointercancel', lift, true);
+		return () => {
+			removeEventListener('pointerdown', press, true);
+			removeEventListener('pointerup', lift, true);
+			removeEventListener('pointercancel', lift, true);
+		};
+	});
 
 	onMount(() => {
 		gone = memory.gone();
