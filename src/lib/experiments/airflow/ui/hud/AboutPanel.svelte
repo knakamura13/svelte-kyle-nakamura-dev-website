@@ -3,6 +3,7 @@
 	import Explainer from '../Explainer.svelte';
 	import Icon from './Icon.svelte';
 	import { useHudUi } from './ui.svelte';
+	import { returnFocus } from './world';
 
 	/**
 	 * About this simulation: the explainer that sat under the old page, in a dialog over the world. A modal dialog, so the keyboard stays
@@ -14,7 +15,7 @@
 	onMount(() => {
 		const opener = document.activeElement as HTMLElement | null;
 		dialog?.showModal();
-		return () => opener?.focus();
+		return () => returnFocus(opener);
 	});
 </script>
 

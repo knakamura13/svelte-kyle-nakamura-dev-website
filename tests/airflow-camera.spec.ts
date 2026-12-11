@@ -246,6 +246,17 @@ test.describe('a mouse resting at the edge of the world (#110)', () => {
 		await page.waitForTimeout(600);
 		expect(await focus(page), 'a held button').toBe(held);
 		await page.mouse.up({ button: 'right' });
+		// Let go, a mouse resting in the band pans on without having to move, after a click too.
+		const panning = async () => {
+			const from = await focus(page);
+			await page.waitForTimeout(700);
+			return (await focus(page)) !== from;
+		};
+		expect(await panning(), 'resting on after the button is let go').toBe(true);
+		await page.mouse.move(780, 3, { steps: 4 });
+		await page.mouse.down();
+		await page.mouse.up();
+		expect(await panning(), 'resting on after a click in the band').toBe(true);
 	});
 
 	test('does nothing for reduced motion', async ({ page }) => {
@@ -337,6 +348,21 @@ test.describe('the camera’s controls on a touch screen (#111)', () => {
 		const dialog = page.getByRole('dialog', { name: 'Camera controls' });
 		await expect(dialog).toContainText('Twist two fingers');
 		await expect(dialog).not.toContainText('Right-drag');
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+
+		// The same list from the View sheet, which closes as the list opens: Escape puts the focus on the View button that opens the sheet.
+		const viewButton = page.locator('[aria-controls="hud-view-sheet"]');
+		await viewButton.tap();
+		await page.locator('#hud-view-sheet .grip').tap();
+		const button = page.locator('#hud-view-sheet').getByRole('button', { name: 'Camera controls' });
+		await expect(button).toBeVisible();
+		await button.focus();
+		await page.keyboard.press('Enter');
+		await expect(dialog).toBeVisible();
+		await page.keyboard.press('Escape');
+		await expect(dialog).toHaveCount(0);
+		await expect(viewButton, 'the focus is not lost to the page').toBeFocused();
 	});
 });
 

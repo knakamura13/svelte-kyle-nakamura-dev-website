@@ -3,6 +3,7 @@
 	import { KEY_CONTROLS, MOUSE_CONTROLS, TOUCH_CONTROLS, TOUCH_QUERY, type ControlGroup } from './cameraControls';
 	import Icon from './Icon.svelte';
 	import { useHudUi } from './ui.svelte';
+	import { returnFocus } from './world';
 
 	/**
 	 * The camera's controls, all of them: the mouse's and the keys', or a touch screen's gestures. A modal dialog, as About is, so the
@@ -17,7 +18,7 @@
 		touch = matchMedia(TOUCH_QUERY).matches;
 		const opener = document.activeElement as HTMLElement | null;
 		dialog?.showModal();
-		return () => opener?.focus();
+		return () => returnFocus(opener);
 	});
 </script>
 

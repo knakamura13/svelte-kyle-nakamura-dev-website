@@ -673,7 +673,7 @@ export class AirflowStage implements StageHost {
 			const ndc = this.ndc(event, canvas);
 			if (fingers.has(event.pointerId)) fingers.set(event.pointerId, { x: event.clientX, y: event.clientY });
 			if (!pinched.has(event.pointerId)) world.input.pointer('move', event, ndc);
-			// The pan starts where the press began, so the floor that was grabbed stays under the pointer.
+			// The pan starts where the press began, not where the slop was passed, so it moves the floor as far as the pointer went.
 			const grab = grabs.get(event.pointerId);
 			if (grab && world.input.drags?.(event.pointerId)) {
 				grabs.delete(event.pointerId);
@@ -709,7 +709,11 @@ export class AirflowStage implements StageHost {
 			if (!slot.camera.size) delete view.dataset.dragging;
 			this.invalidate();
 		};
-		on(canvas, 'pointerup', end);
+		on(canvas, 'pointerup', (event) => {
+			end(event);
+			// A mouse let go in the edge band pans on from there, without waiting for it to move.
+			edge(event);
+		});
 		on(canvas, 'pointercancel', end);
 
 		on(canvas, 'pointerleave', (event) => {
