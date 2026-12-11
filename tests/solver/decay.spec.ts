@@ -11,7 +11,7 @@ import { blankSetup } from '../../src/lib/experiments/airflow/state';
  * A room with nothing pushing on its air lets it come to rest. The kinetic energy of the flow, in the solver's own norm
  * (the open-weighted squares of the face velocities, which the pressure projection can only lower), may fall, and must
  * never grow once the fan has stopped. A solver that feeds energy back into a closed room (the velocity advection did,
- * with the full MacCormack correction) shows a sustained circulation that nothing started and nothing drives, and the
+ * with the full MacCormack correction, until the grid-scale damping took the grid-scale energy out) shows a sustained circulation that nothing started and nothing drives, and the
  * room's air never settles.
  */
 
