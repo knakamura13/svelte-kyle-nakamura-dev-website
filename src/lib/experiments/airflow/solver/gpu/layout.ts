@@ -133,7 +133,8 @@ export const STEP = new UniformLayout('Step', [
 	f('dtau'),
 	f('half'),
 	u('slot'),
-	u('pad0'),
+	/** `gridScaleDamping(dt)`: the grid-scale filter's strength this step. */
+	f('kdamp'),
 	u('pad1'),
 	u('pad2')
 ]);

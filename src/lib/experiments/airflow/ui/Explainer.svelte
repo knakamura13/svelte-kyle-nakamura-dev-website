@@ -20,7 +20,7 @@
 				<strong>Fans are discs that push, and they push less when the room pushes back.</strong> A window fan pushes the same way across the whole window
 				it fills. Each model’s push is set so that, in open air, the flow
 				through its blades equals its rated flow. Against the free-jet benchmark a simulated fan delivers its rating to within 2&nbsp;% and its jet slows as 1 over
-				the distance, with a decay constant of 6.2 where measurements of real jets give 5.7 to 6.1.
+				the distance, with a decay constant of 5.8, inside the 5.7 to 6.1 that measurements of real jets give.
 			</li>
 			<li>
 				<strong>Outdoors is not simulated; an open window meets the weather.</strong> Each opening takes the wind’s pressure on its wall, which depends on
