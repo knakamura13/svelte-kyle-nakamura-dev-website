@@ -6,7 +6,8 @@ import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/type
 import { DeviceEditor, type EditorHost, type Grab } from '../../src/lib/experiments/airflow/scene/deviceEditor';
 import { AirflowInput, SLOP_PX, type InputHost } from '../../src/lib/experiments/airflow/scene/input';
 import { DeviceMeshes } from '../../src/lib/experiments/airflow/scene/deviceMeshes';
-import type { DeviceState } from '../../src/lib/experiments/airflow/state';
+import { pickTarget, ToolInput, type PickScene } from '../../src/lib/experiments/airflow/scene/selection';
+import type { DeviceState, Target, Tool } from '../../src/lib/experiments/airflow/state';
 
 /**
  * The Stage's device editing with a real camera and the real meshes, in Node: three.js needs no graphics context for projection and
@@ -323,4 +324,58 @@ test('a press on a ring that stays within the slop is a click: it leaves the fan
 	// Past the slop it is a drag, and the ring snaps.
 	press(onTurn, SLOP_PX + 1);
 	expect(calls.turn).toEqual([45]);
+});
+
+test('the cursor calls a fan the fan wherever a press takes hold of it, its floor symbol too, in every tool', () => {
+	// The floor symbol (its click disc and arrow) reaches past the fan's box, which a click with Select picks; a press takes the fan there.
+	const fan = DEVICE_MODELS.find((m) => m.kind === 'box-fan')!;
+	const models = new Map(DEVICE_MODELS.map((m) => [m.id, m]));
+	const camera = new PerspectiveCamera(30, 1.5, 0.1, 400);
+	camera.position.set(6, 16, 21);
+	camera.lookAt(6, 0, 4);
+	camera.updateProjectionMatrix();
+	camera.updateMatrixWorld(true);
+	const state: DeviceState = { id: 'd1', model: fan.id, x: 3, z: 4, y: 0, yaw: 0, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+	const meshes = new DeviceMeshes(models);
+	meshes.update([state], 0, 0.02, null);
+	meshes.group.updateMatrixWorld(true);
+	const floor = new Mesh(new PlaneGeometry(40, 40), new MeshBasicMaterial());
+	const host: EditorHost = { camera, devices: meshes, models, height: () => 600, surfaces: () => [floor], footprint: () => ({ width: 12, depth: 8 }), select() {}, move() {}, turn() {}, aim() {} };
+	const editor = new DeviceEditor(host);
+	editor.update(null);
+	const scene = { plan: { openings: [], furniture: [] }, devices: [state], models, probes: [], furniture: false } as unknown as PickScene;
+	const ray = new Vector3();
+	let tool: Tool = 'select';
+	const seen: { hovered: Target | null } = { hovered: null };
+	const tools = new ToolInput({ pointer: () => false } as never, {
+		tool: () => tool,
+		pickAt: (at, kinds) => {
+			ray.set(at.x, at.y, 0.5).unproject(camera).sub(camera.position).normalize();
+			const picked = pickTarget([camera.position.x, camera.position.y, camera.position.z], [ray.x, ray.y, ray.z], scene, kinds);
+			return picked && { kind: picked.kind, id: picked.id };
+		},
+		grab: (at) => {
+			const grab = editor.grabAt(at, null);
+			return grab && { device: grab.id, body: grab.part === 'body' };
+		},
+		select() {},
+		hover: (target) => (seen.hovered = target)
+	});
+	const missed: string[] = [];
+	for (const [dx, dz, where] of [
+		[0, 0, 'the body'],
+		[0, -0.3, 'the disc in front'],
+		[0, -0.42, 'the arrow'],
+		[0, 0.3, 'the disc behind'],
+		[0.32, 0, 'the disc to the right']
+	] as const) {
+		const p = new Vector3(state.x + dx, 0.05, state.z + dz).project(camera);
+		const at = { x: p.x, y: p.y };
+		expect(editor.grabAt(at, null)?.id, `a press on ${where} takes the fan`).toBe('d1');
+		for (tool of ['select', 'build', 'probe', 'smoke'] as const) {
+			tools.pointer('move', { pointerType: 'mouse', pointerId: 1, clientX: 0, clientY: 0 } as PointerEvent, at);
+			if (seen.hovered?.id !== 'd1') missed.push(`${tool}, ${where}`);
+		}
+	}
+	expect(missed, 'where a press takes the fan but the cursor shows the floor').toEqual([]);
 });

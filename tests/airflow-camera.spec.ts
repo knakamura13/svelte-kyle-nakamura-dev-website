@@ -216,6 +216,41 @@ test.describe('a left drag on empty floor (#109)', () => {
 		const now = await span(page, `device:${id}`, { x: from.x + 40, y: from.y });
 		expect(now.left - was.left, 'the fan moved right with the pointer').toBeGreaterThan(20);
 	});
+
+	test('the pointer shows wherever a press takes a fan, its floor symbol too, and the open hand starts where a press pans', async ({ page }) => {
+		await open(page);
+		const id = await placeFan(page);
+		const floor = await emptyFloor(page);
+		await page.mouse.click(floor.x, floor.y);
+		await expect(hud(page)).not.toHaveAttribute('data-selection', /./);
+		await page.keyboard.press('3');
+		await expect(hud(page)).toHaveAttribute('data-tool', 'probe');
+		await page.waitForTimeout(600);
+		const from = await pointAt(page, 'device');
+		expect(from.id).toBe(id);
+		// Down the column through the fan, to where the cursor stops calling it the fan: past its body, on the floor symbol's far edge.
+		const column: Point[] = [];
+		for (let y = from.y; y <= from.y + 200; y += 1) column.push({ x: from.x, y });
+		const values = await readAt(page, column, 'data-hovered');
+		const edge = values.findIndex((value) => value !== `device:${id}`);
+		expect(edge, 'the cursor leaves the fan within 200 px').toBeGreaterThan(0);
+		const inside = column[edge - 2];
+		const outside = column[edge + 4];
+		await page.mouse.move(inside.x - 1, inside.y);
+		await page.mouse.move(inside.x, inside.y);
+		await expect.poll(() => cursor(page), 'just inside the edge').toBe('pointer');
+		await page.mouse.move(outside.x - 1, outside.y);
+		await page.mouse.move(outside.x, outside.y);
+		await expect.poll(() => cursor(page), 'just outside the edge').toBe('grab');
+		// A drag from just outside pans the camera and takes nothing.
+		const before = await focus(page);
+		await page.mouse.down();
+		await page.mouse.move(outside.x + 20, outside.y, { steps: 6 });
+		await page.mouse.move(outside.x + 40, outside.y, { steps: 6 });
+		await page.mouse.up();
+		await expect(hud(page)).not.toHaveAttribute('data-selection', /./);
+		expect(await focus(page), 'the camera panned').not.toBe(before);
+	});
 });
 
 test.describe('a mouse resting at the edge of the world (#110)', () => {

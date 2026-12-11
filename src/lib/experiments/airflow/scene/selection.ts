@@ -722,13 +722,16 @@ export class ToolInput implements SceneInput {
 			}
 			if (event.pointerType !== 'mouse') return false;
 			const tool = this.host.tool();
-			// What a click would take: a ring of the chosen device's gizmo first, in every tool; then anything with Select and Build, and a device in
-			// every tool (a press takes hold of it), with a Probe for the Probe tool (whose clicks otherwise pin); nothing while carrying.
+			// What a press would take: a ring of the chosen device's gizmo first, then a device, in every tool and by the same test as the press (`grab`),
+			// so the cursor shows the pointer wherever a press takes hold of one; then anything with Select and Build, a Probe with the Probe tool
+			// (whose clicks otherwise pin); nothing while carrying.
 			const carrying = !!this.host.carrying?.();
 			const handle = carrying ? null : (this.host.handleAt?.(ndc) ?? null);
 			this.setHandle(handle);
+			const grab = carrying || handle ? null : this.host.grab(ndc);
 			if (carrying || handle) this.setHover(null);
-			else this.setHover(tool === 'select' || tool === 'build' ? this.host.pickAt(ndc) : this.host.pickAt(ndc, tool === 'probe' ? ['probe', 'device'] : ['device']));
+			else if (grab) this.setHover({ kind: 'device', id: grab.device });
+			else this.setHover(tool === 'select' || tool === 'build' ? this.host.pickAt(ndc) : tool === 'probe' ? this.host.pickAt(ndc, ['probe']) : null);
 			// The Probe tool reads the air under the pointer, as the mouse always did.
 			return tool === 'probe' ? this.inner.pointer('move', event, ndc) : false;
 		}
