@@ -15,16 +15,17 @@ interface FilmApi {
 	next(draw?: boolean): Promise<{ index: number; png?: string; simTime: number; maxSpeed: number }>;
 }
 
-/** Renders `frames` frames of the shot in a fresh page. */
-async function render(page: Page, frames: number) {
+/** Renders the shot in a fresh page, asking for each frame in turn with the matching `draws` flag (`next(draw)`), and hashes the ones that come back as pictures. */
+async function render(page: Page, frames: number, draws: boolean[] = Array(frames).fill(true)) {
 	await page.goto(SHOT);
 	await requireWebGL2(page);
 	await page.waitForFunction(() => Reflect.has(window, '__airflowFilm'));
 	const info = await page.evaluate(() => (Reflect.get(window, '__airflowFilm') as FilmApi).start());
 	const out: { sha: string; width: number; simTime: number }[] = [];
 	for (let n = 0; n < frames; n++) {
-		const frame = await page.evaluate((draw) => (Reflect.get(window, '__airflowFilm') as FilmApi).next(draw), true);
-		const png = Buffer.from(frame.png!, 'base64');
+		const frame = await page.evaluate((draw) => (Reflect.get(window, '__airflowFilm') as FilmApi).next(draw), draws[n]);
+		if (!frame.png) continue;
+		const png = Buffer.from(frame.png, 'base64');
 		out.push({ sha: createHash('sha256').update(png).digest('hex'), width: png.readUInt32BE(16), simTime: frame.simTime });
 	}
 	return { info, out };
@@ -44,6 +45,12 @@ test.describe('the offline render mode', () => {
 
 		const second = await render(await context.newPage(), 3);
 		expect(second.out.map((frame) => frame.sha), 'the same shot, the same frames').toEqual(first.out.map((frame) => frame.sha));
+	});
+
+	test('a frame rendered after skipped frames is the frame a full render makes (the driver\'s --from resumes a film)', async ({ context }) => {
+		const full = await render(await context.newPage(), 3);
+		const resumed = await render(await context.newPage(), 3, [false, false, true]);
+		expect(resumed.out.map((frame) => frame.sha), 'frame 2 of a render that only stepped frames 0 and 1').toEqual([full.out[2].sha]);
 	});
 
 	test('the page shows nothing of the live page, and is not an experiment a visitor is sent to', async ({ page }) => {

@@ -13,7 +13,7 @@
  *   --out <dir>     where the frames and the film go (default film-out/<shot id>, which git ignores)
  *   --shot <id>     the shot (default: the first, the cross-ventilation film)
  *   --base <url>    an already running preview server; without it the script builds the site and serves it on PW_PORT (default 4391)
- *   --from <n>      the first frame to save: earlier frames are stepped but not drawn (the air has to be run through to get to them)
+ *   --from <n>      the first frame to save: earlier frames are stepped and drawn but not saved (the air and the streaks have to be run through to get to them)
  *   --to <n>        the last frame to save, counting from 0
  *   --no-video      write the frames and stop
  *
@@ -74,7 +74,7 @@ interface Frame {
 	outran: boolean;
 }
 
-/** One pass over the film in a fresh page: the frames from `first` to `last` drawn and passed to `keep`, the rest only stepped. */
+/** One pass over the film in a fresh page: the frames from `first` to `last` drawn and passed to `keep`, the rest stepped and drawn but not kept. */
 async function pass(base: string, shot: Shot, first: number, last: number, keep: (frame: Frame, png: Buffer) => void) {
 	const browser = await chromium.launch({ channel: 'chrome', headless: true, args: ['--enable-unsafe-webgpu', '--ignore-gpu-blocklist'] });
 	try {
