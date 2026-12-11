@@ -448,5 +448,26 @@ test.describe('turning a fan (#112)', () => {
 		await page.mouse.up();
 		await expect.poll(() => aim.inputValue(), 'the Aim slider follows the aim ring').not.toBe(aimed);
 		expect(Number(await aim.inputValue()) % 5, 'the aim snaps to 5°').toBe(0);
+
+		// A still click on a ring opens the fan's menu beside it. Where the menu leaves the ring in view, the ring under the pointer keeps its
+		// pointer and its tooltip after the click, moved or not.
+		const first = await ringAt('tilt');
+		await page.mouse.down();
+		await page.mouse.up();
+		await expect(hud(page)).toHaveAttribute('data-menu', '');
+		const points = await grid(page, { x: 0.1, y: 0.15 }, { x: 0.75, y: 0.9 }, { x: 0.018, y: 0.02 });
+		const parts = await readAt(page, points, 'data-handle');
+		const shown = await page.evaluate((points) => points.map(({ x, y }) => document.elementFromPoint(x, y)?.tagName === 'CANVAS'), points);
+		const index = parts.findIndex((part, i) => part !== null && shown[i]);
+		expect(index, `a ring in view beside the menu, from ${JSON.stringify(first)}`).toBeGreaterThanOrEqual(0);
+		const [at, part] = [points[index], parts[index]!];
+		await page.mouse.move(at.x, at.y);
+		await page.mouse.down();
+		await page.mouse.up();
+		await expect(hud(page)).toHaveAttribute('data-handle', part);
+		expect(await cursor(page), 'after a still click on the ring').toBe('pointer');
+		await page.mouse.move(at.x + 1, at.y);
+		await expect(hud(page)).toHaveAttribute('data-handle', part);
+		await expect(page.locator('.label[data-ring]')).toContainText(part === 'turn' ? 'Turn ring' : 'Aim ring');
 	});
 });

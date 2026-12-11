@@ -475,9 +475,10 @@ export class AirflowExperience extends Experience {
 	select(target: Target | null, menu = false) {
 		this.selection = target;
 		this.menu = !!target && menu;
-		this.selected = target?.kind === 'device' ? target.id : null;
-		// Another choice has other rings, or none: the pointer is over them only once it moves again.
-		this.handle = null;
+		const selected = target?.kind === 'device' ? target.id : null;
+		// Another device has other rings, or none: the pointer is over them only once it moves again. The same device keeps its rings.
+		if (selected !== this.selected) this.handle = null;
+		this.selected = selected;
 		this.wake();
 	}
 

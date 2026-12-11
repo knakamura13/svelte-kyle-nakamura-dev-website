@@ -675,7 +675,6 @@ const same = (a: Target | null, b: Target | null) => a === b || (!!a && !!b && a
 export class ToolInput implements SceneInput {
 	private press: Press | null = null;
 	private hovered: Target | null = null;
-	private handle: 'turn' | 'tilt' | null = null;
 
 	constructor(
 		private readonly inner: SceneInput,
@@ -690,9 +689,8 @@ export class ToolInput implements SceneInput {
 		return this.inner.key?.(event) ?? false;
 	}
 
+	/** Says on every move which ring is under the pointer, uncached: the host can drop it in between (a new choice), and a copy would go stale. */
 	private setHandle(part: 'turn' | 'tilt' | null) {
-		if (part === this.handle) return;
-		this.handle = part;
 		this.host.hoverHandle?.(part);
 	}
 
