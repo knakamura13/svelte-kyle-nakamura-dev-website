@@ -92,8 +92,8 @@ export class AirflowInput implements SceneInput {
 	private press: Press | null = null;
 	private cursor: { x: number; z: number } | null = null;
 	private cursorEmitting = false;
-	/** A device or handle the pointer has hold of, by the pointer's id, until it lifts. */
-	private held: { id: number; grab: unknown } | null = null;
+	/** A device or handle the pointer has hold of, by the pointer's id, until it lifts; `moved` once it wandered past the slop. */
+	private held: { id: number; grab: unknown; x: number; y: number; moved: boolean } | null = null;
 	/** The probe the last tap pinned (or null, for a tap a full home refused), and where and when. */
 	private lastPin: { id: string | null; at: number; x: number; y: number } | null = null;
 	/** A tap a full home refused, to be told so in `tick` once it is too late to be the first click of a double click. */
@@ -133,7 +133,11 @@ export class AirflowInput implements SceneInput {
 			if (phase === 'up') {
 				this.held = null;
 				this.host.dragGrab?.(held.grab, ndc, 'end');
-			} else this.host.dragGrab?.(held.grab, ndc, 'move', event.shiftKey);
+			} else {
+				// A press that stays within the slop is a click, so it leaves the device where it is: a ring would snap it to the nearest step.
+				if (!held.moved && Math.hypot(event.clientX - held.x, event.clientY - held.y) > SLOP_PX) held.moved = true;
+				if (held.moved) this.host.dragGrab?.(held.grab, ndc, 'move', event.shiftKey);
+			}
 			return false;
 		}
 		const press = this.press?.id === event.pointerId ? this.press : null;
@@ -164,7 +168,7 @@ export class AirflowInput implements SceneInput {
 		const grab = this.host.grab?.(ndc);
 		if (grab) {
 			if (this.press) this.end(this.press);
-			this.held = { id: event.pointerId, grab };
+			this.held = { id: event.pointerId, grab, x: event.clientX, y: event.clientY, moved: false };
 			this.host.dragGrab?.(grab, ndc, 'start');
 			return true;
 		}

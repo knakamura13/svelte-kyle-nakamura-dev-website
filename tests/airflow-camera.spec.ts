@@ -193,7 +193,14 @@ test.describe('a left drag on empty floor (#109)', () => {
 		await page.waitForTimeout(600);
 		const from = await pointAt(page, 'device');
 		expect(from.id).toBe(id);
-		expect(await cursor(page), 'a device keeps its own cursor').toBe('pointer');
+		// A press on it takes hold of it in every tool, so it shows the pointer in every tool, never the floor's open hand.
+		for (const [key, tool] of [['3', 'probe'], ['4', 'smoke'], ['1', 'select']] as const) {
+			await page.keyboard.press(key);
+			await expect(hud(page)).toHaveAttribute('data-tool', tool);
+			await page.mouse.move(from.x + 1, from.y);
+			await page.mouse.move(from.x, from.y);
+			await expect.poll(() => cursor(page), `a device keeps its own cursor with the ${tool} tool`).toBe('pointer');
+		}
 		const was = await span(page, `device:${id}`, from);
 		await page.mouse.move(from.x, from.y);
 		const before = await focus(page);

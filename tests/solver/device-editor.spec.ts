@@ -3,7 +3,8 @@ import { DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, 
 import { DEVICE_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
 import { headPosition } from '../../src/lib/experiments/airflow/devices/model';
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
-import { DeviceEditor, type EditorHost } from '../../src/lib/experiments/airflow/scene/deviceEditor';
+import { DeviceEditor, type EditorHost, type Grab } from '../../src/lib/experiments/airflow/scene/deviceEditor';
+import { AirflowInput, SLOP_PX, type InputHost } from '../../src/lib/experiments/airflow/scene/input';
 import { DeviceMeshes } from '../../src/lib/experiments/airflow/scene/deviceMeshes';
 import type { DeviceState } from '../../src/lib/experiments/airflow/state';
 
@@ -262,4 +263,64 @@ test.describe('choosing and handling a device on the Stage', () => {
 		editor.setGhost(null);
 		expect(editor.group.children.every((c) => !(c.position.x === 6 && c.visible))).toBe(true);
 	});
+});
+
+test('a press on a ring that stays within the slop is a click: it leaves the fan facing and aiming where it was', () => {
+	const fan = DEVICE_MODELS.find((m) => m.kind === 'box-fan')!;
+	const models = new Map(DEVICE_MODELS.map((m) => [m.id, m]));
+	const camera = new PerspectiveCamera(30, 1.5, 0.1, 400);
+	camera.position.set(6, 16, 21);
+	camera.lookAt(6, 0, 4);
+	camera.updateProjectionMatrix();
+	camera.updateMatrixWorld(true);
+	const ndcOf = (p: Vector3) => {
+		const q = p.clone().project(camera);
+		return { x: q.x, y: q.y };
+	};
+	// 40 and 12 are off the rings' snap steps (15 and 5), and the Inspector's sliders can set them.
+	const state: DeviceState = { id: 'd1', model: fan.id, x: 3, z: 4, y: 0, yaw: 40, tilt: 12, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+	const meshes = new DeviceMeshes(models);
+	meshes.update([state], 0, 1.1, state.id);
+	meshes.group.updateMatrixWorld(true);
+	const floor = new Mesh(new PlaneGeometry(40, 40), new MeshBasicMaterial());
+	floor.rotation.x = -Math.PI / 2;
+	floor.updateMatrixWorld(true);
+	const calls = { turn: [] as number[], aim: [] as number[] };
+	const host: EditorHost = {
+		camera, devices: meshes, models, height: () => 600, surfaces: () => [floor], footprint: () => ({ width: 12, depth: 8 }),
+		select: () => {}, move: () => {}, turn: (_id, yaw) => calls.turn.push(yaw), aim: (_id, tilt) => calls.aim.push(tilt)
+	};
+	const editor = new DeviceEditor(host);
+	editor.update(state);
+	editor.group.updateMatrixWorld(true);
+	const held: Pick<InputHost, 'grab' | 'dragGrab'> = {
+		grab: (at) => editor.grabAt(at, 'd1'),
+		dragGrab: (grab, at, phase, free) => editor.dragTo(grab as Grab, at, phase, state, free)
+	};
+	const input = new AirflowInput({
+		mode: () => 'look', pick: () => null, plane: () => ({ width: 6, depth: 4, y: 1.1 }), read: () => null, hover: () => {}, pin: () => null, unpin: () => {}, emit: () => {}, now: () => 0, full: () => false,
+		...held
+	} as never);
+	const [hx, hy, hz] = headPosition(fan, state);
+	const r = editor.handleRadius;
+	const h = (state.yaw * Math.PI) / 180;
+	const forward = new Vector3(Math.sin(h), 0, -Math.cos(h));
+	const press = (where: Vector3, wobble: number) => {
+		const at = ndcOf(where);
+		const event = (dx: number) => ({ pointerType: 'mouse', pointerId: 1, clientX: 100 + dx, clientY: 100, button: 0, shiftKey: false }) as unknown as PointerEvent;
+		const grab = editor.grabAt(at, 'd1');
+		input.pointer('down', event(0), at);
+		input.pointer('move', event(wobble), at);
+		input.pointer('up', event(wobble), at);
+		return grab?.part;
+	};
+	const climb = (state.tilt * Math.PI) / 180;
+	const onTurn = new Vector3(hx, hy, hz).addScaledVector(forward, r);
+	const onAim = new Vector3(hx + forward.x * Math.cos(climb) * r, hy + Math.sin(climb) * r, hz + forward.z * Math.cos(climb) * r);
+	expect(press(onTurn, SLOP_PX - 1)).toBe('turn');
+	expect(press(onAim, SLOP_PX - 1)).toBe('tilt');
+	expect(calls, 'a click turns and aims nothing').toEqual({ turn: [], aim: [] });
+	// Past the slop it is a drag, and the ring snaps.
+	press(onTurn, SLOP_PX + 1);
+	expect(calls.turn).toEqual([45]);
 });
