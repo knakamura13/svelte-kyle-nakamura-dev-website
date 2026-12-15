@@ -30,7 +30,10 @@ export interface BackendChoice extends Tuning {
 }
 
 export interface ChoiceOptions {
-	/** Opens the WebGPU device with the solver's kernels compiled. It rejects where the browser has no WebGPU or the machine no adapter. */
+	/**
+	 * Opens the WebGPU device with the solver's kernels compiled. It rejects where the browser has no WebGPU, the machine no adapter, or the
+	 * only adapter draws in software (slower than the worker, so the page uses the worker).
+	 */
 	openGpu?: () => Promise<GpuContext>;
 	/** Starts the Web Worker that runs the CPU solver. It throws `BackendUnavailable` where the browser has none. */
 	spawn?: () => WorkerPort;
@@ -64,7 +67,7 @@ function spawnSolverWorker(): WorkerPort {
  * next Home, a restart and a rebuilt world all start from it. A phone or small tablet (`small`) is given the coarsest grid and a
  * note, and `fixedCell` bypasses the tuners altogether.
  */
-export function chooseBackend({ openGpu = () => GpuContext.create(), spawn = spawnSolverWorker, small = false, fixedCell }: ChoiceOptions = {}): BackendChoice {
+export function chooseBackend({ openGpu = () => GpuContext.create({ refuseSoftware: true }), spawn = spawnSolverWorker, small = false, fixedCell }: ChoiceOptions = {}): BackendChoice {
 	let opened: GpuContext | null = null;
 	let gpu: Promise<GpuContext | null> | null = null;
 	let disposed = false;
@@ -88,7 +91,7 @@ export function chooseBackend({ openGpu = () => GpuContext.create(), spawn = spa
 			return context;
 		} catch (error) {
 			// No WebGPU, or no adapter, is how many browsers and machines are: a warning, not a fault.
-			if (isGpuSolverError(error) && (error.reason === 'no-webgpu' || error.reason === 'no-adapter')) console.warn(`WebGPU is not available (${error.message}), so the simulation runs on the processor at reduced detail.`);
+			if (isGpuSolverError(error) && (error.reason === 'no-webgpu' || error.reason === 'no-adapter' || error.reason === 'software')) console.warn(`WebGPU is not available (${error.message}), so the simulation runs on the processor at reduced detail.`);
 			else console.error('WebGPU could not start, so the simulation runs on the processor at reduced detail.', error);
 			return null;
 		}

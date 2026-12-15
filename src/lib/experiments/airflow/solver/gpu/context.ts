@@ -54,6 +54,8 @@ export interface GpuContextOptions {
 	timestamps?: boolean;
 	/** Called once if the device is lost while it is in use (not when it is disposed). */
 	onLost?: (info: { reason: string; message: string }) => void;
+	/** Refuse an adapter that is the browser's software fallback, before its device opens and the kernels compile (`'software'`). */
+	refuseSoftware?: boolean;
 	/** The kernels to build; the solver's own by default. Tests pass a broken one to check the failure path. */
 	kernels?: KernelSource[];
 }
@@ -91,6 +93,8 @@ export class GpuContext {
 			throw new GpuSolverError('no-adapter', 'WebGPU could not find a graphics adapter.', String(error));
 		}
 		if (!adapter) throw new GpuSolverError('no-adapter', 'WebGPU is present but offers no graphics adapter on this device.');
+		if (options.refuseSoftware && (adapter.info?.isFallbackAdapter ?? adapter.isFallbackAdapter))
+			throw new GpuSolverError('software', 'The only WebGPU adapter here draws in software, which is slower than the processor.');
 		const timestamps = !!options.timestamps && adapter.features.has('timestamp-query');
 		let device: GpuDevice;
 		try {
