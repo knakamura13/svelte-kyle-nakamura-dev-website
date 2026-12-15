@@ -7,6 +7,7 @@ import type { LoadHooks } from '../../load';
 import type { Diagnostics } from '../../solver/types';
 import type { WarmUp } from '../../sim/session';
 import { detectSmallDevice } from '../../sim/device';
+import { mouseButtonDown } from '../../mouseButtons';
 import type { SimsCamera } from '../camera/controls';
 import type { CameraState } from '../camera/sims';
 import { CameraOpening, type Opening } from '../camera/opening';
@@ -671,12 +672,15 @@ export class AirflowStage implements StageHost {
 		 */
 		const edge = (event: PointerEvent | null) => {
 			slot.rest = null;
-			if (event && event.pointerType === 'mouse' && !event.buttons) {
+			if (event && event.pointerType === 'mouse' && !event.buttons && !mouseButtonDown()) {
 				const box = canvas.getBoundingClientRect();
 				slot.rest = { x: event.clientX - box.left, y: event.clientY - box.top };
 			}
 			if (controls.setEdge(slot.opening ? null : slot.rest)) this.invalidate();
 		};
+		// A mouse that rested on the loading screen is over the world once the screen goes, with no `pointermove`. Its `buttons` can say 0
+		// while a button pressed on the screen is still down, so `edge` asks `mouseButtonDown` as well (#123).
+		on(canvas, 'pointerover', edge);
 		on(canvas, 'pointermove', (event) => {
 			edge(event);
 			const ndc = this.ndc(event, canvas);
