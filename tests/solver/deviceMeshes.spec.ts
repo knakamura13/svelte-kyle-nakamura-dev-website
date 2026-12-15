@@ -98,7 +98,7 @@ test.describe('a purifier stand-in', () => {
 				item.updateMatrixWorld(true);
 				const { sinks, fans, fanIndex } = deviceInputs({ devices: [device], models, raster, fluid: AIR, time: 0 });
 				const at: [number, number, number] = [device.x, device.y, device.z];
-				const world = (opening: Parameters<typeof samples>[1]) => samples(model, opening, 0.01).map((s) => toWorld(s.point, device.yaw, at));
+				const world = (opening: Parameters<typeof samples>[1]) => samples(model, opening, 0.005).map((s) => toWorld(s.point, device.yaw, at));
 
 				// Each opening is drawn: its grille's box holds every point of the opening, to within the grille's few millimetres.
 				const parts = (name: string) => item.children[0].children.filter((c) => c.name === name) as Mesh[];

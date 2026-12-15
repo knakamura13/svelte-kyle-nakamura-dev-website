@@ -9,7 +9,7 @@ import numpy as np
 from mathutils import Vector
 
 import kit
-from kit import arc, disc, group, holes, lin, load_image, loft, material, normal_from_height, obj_from_bm, save_image, tube
+from kit import arc, disc, side_band, top_face, outline, group, holes, lin, load_image, loft, material, normal_from_height, obj_from_bm, save_image, tube
 
 IN = 0.0254
 
@@ -189,4 +189,104 @@ def core300():
     return root
 
 
-MODELS = {"levoit-core-300p": core300}
+def vital200s():
+    """Levoit Vital 200S (LAP-V201S). Kyle owns one.
+
+    Body: an upright slab 39.6 cm wide, 21.7 cm deep and 50.2 cm tall ("15.6 x 8.5 x 19.8 in", manual p. 2), its
+    upright edges rounded to about 3.5 cm and its top edge to about 1.2 cm (the maker's top view; the cover drawing),
+    on a shallow plinth step (the exploded drawing, p. 5).
+    Inlet: the perforated front cover over the filters (p. 5, cover O, pre-filter P, main filter Q). The manual labels
+    no inlet: it is the only perforated face. Holes about 5 mm, 12 mm apart in a row, rows 6.4 mm apart and staggered,
+    over a field 26.4 cm wide from 5 cm to 39.5 cm above the floor (the cover drawing's vector dots and the maker's
+    front photo, read against the printed size).
+    Outlet: the louvred grille on the top, the only grille there: 12 slats running left to right across five ribs, 36 cm
+    wide, over the back of the top from 9.2 cm behind the middle to 2.7 cm in front of it (the maker's top view, read
+    at 27 px per cm). Its slats are taken as level; about half of it is open.
+    The top inside a thin white rim is glossy black: the louvres at the back, a row of touch icons at the front round
+    the power button's air-quality ring. Glossy black trim runs up each front corner, rounded off 7 cm below the top,
+    and along the foot of the front. The wordmark is high on the front's left; the 24 V adapter plugs in low on the
+    back near the right corner seen from behind (p. 5, callout T)."""
+    W, D, H = 0.396, 0.217, 0.502
+    hw, hd, C = W / 2, D / 2, 0.035
+    F = 0.012  # top fillet
+    root = group("levoit-vital-200s")
+    white = material("vital_white", 0xF3F3F1, 0.38)
+    black = material("vital_black", 0x101113, 0.12, clearcoat=1.0)
+
+    prof = [(hd, 0.0), (0.004, 0.0), (0.004, 0.008), (0.0, 0.0105), (0.0, H - F)]
+    prof += [(F * (1 - math.cos(a)), H - F + F * math.sin(a)) for a in np.linspace(0, math.pi / 2, 7)[1:]]
+    loft("vital_body", hw, hd, C, prof, [white, black], mat_of=lambda k: 1 if k <= 1 else 0, parent=root, sharp=(1, 2, 3), spacing=0.004)
+
+    # The top: white rim, black glass, the icons lit while it runs, the louvres cut out.
+    import subprocess
+    subprocess.run(["python3", "-I", f"{kit.HERE}/panels.py", kit.TEX, "levoit-vital-200s"], check=True)
+    base = load_image(f"{kit.TEX}/levoit-vital-200s_panel_base.png")
+    glow = load_image(f"{kit.TEX}/levoit-vital-200s_panel_glow.png")
+    top = material("vital_top", 0xFFFFFF, 0.1, base=base, emit=glow, emit_strength=1.6, mask=True, clearcoat=1.0)
+    top_face("purifier-lamp", hw - F, hd - F, C - F, H, [top], parent=root, spacing=0.003)
+
+    # The louvres: a well under the cut-out, 12 level slats across it and five ribs along it. Blender's y is the front,
+    # so the grille runs from y -0.092 (the back) to +0.027.
+    x0, x1, y0, y1, depth = -0.18, 0.18, -0.092, 0.027, 0.012
+    bm = bmesh.new()
+
+    def slab(a, b, z0, z1):
+        v = [bm.verts.new((x, y, z)) for z in (z0, z1) for (x, y) in ((a[0], a[1]), (b[0], a[1]), (b[0], b[1]), (a[0], b[1]))]
+        for f in ((0, 3, 2, 1), (4, 5, 6, 7), (0, 1, 5, 4), (1, 2, 6, 5), (2, 3, 7, 6), (3, 0, 4, 7)):
+            bm.faces.new([v[i] for i in f])
+
+    t = 0.0008
+    slab((x0, y0), (x1, y1), H - depth - 0.001, H - depth)  # the floor
+    slab((x0, y0), (x0 + t, y1), H - depth, H - 0.0005)
+    slab((x1 - t, y0), (x1, y1), H - depth, H - 0.0005)
+    slab((x0, y0), (x1, y0 + t), H - depth, H - 0.0005)
+    slab((x0, y1 - t), (x1, y1), H - depth, H - 0.0005)
+    for k in range(12):
+        yc = y0 + (y1 - y0) * (k + 0.5) / 12
+        slab((x0, yc - 0.00075), (x1, yc + 0.00075), H - depth + 0.001, H - 0.0015)
+    for xc in (-0.123, -0.062, 0.0, 0.06, 0.121):
+        slab((xc - 0.001, y0), (xc + 0.001, y1), H - depth + 0.001, H - 0.0018)
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    obj_from_bm("purifier-outlet-0", bm, [material("vital_louvres", 0x2C2E31, 0.35)], smooth=False, parent=root)
+
+    # The front cover's hole field: a 2 x 2 tile of staggered holes repeated 11 across and 27 up, at 5.33 px per mm.
+    ppm = 128 / 24
+    hole = holes(128, 68, 64, 34, 2.5 * ppm)
+    rim = np.clip(holes(128, 68, 64, 34, 2.5 * ppm + 2) - hole, 0, 1)
+    body = np.array(lin(0xF3F3F1)[:3], np.float32)
+    inside = np.array(lin(0x2B2D30)[:3], np.float32)
+    colour = body[None, None, :] * (1 - hole[..., None]) * (1 - 0.3 * rim[..., None]) + inside[None, None, :] * hole[..., None]
+    field = material("vital_field", 0xFFFFFF, 0.42, base=save_image("vital_field", colour),
+                     normal=save_image("vital_field_normal", normal_from_height(-hole * 2.5, 1.0), non_color=True))
+    fw, fz0, fz1 = 0.264, 0.05, 0.395
+    yf = hd + 0.0004
+    kit.plate("purifier-inlet-0", [((fw / 2, yf, fz0), (0, 0)), ((-fw / 2, yf, fz0), (11, 0)), ((-fw / 2, yf, fz1), (11, 27)), ((fw / 2, yf, fz1), (0, 27))],
+              [field], parent=root)
+
+    # Black trim: up each front corner, its top rounded off 7 cm below the top, and along the foot of the front.
+    ref, perimeter = outline(hw, hd, C, 0.001)
+    starts = {}
+    for seg, tt, s_ in ref:
+        starts.setdefault(seg, s_)
+    corner_len = C * math.pi / 2
+    for name, seg in (("vital_trim_right", 3), ("vital_trim_left", 5)):
+        side_band(name, hw, hd, C, starts[seg], starts[seg] + corner_len, 0.0105, H - 0.07, [black], parent=root, round_top=corner_len / 2)
+    side_band("vital_trim_foot", hw, hd, C, starts[4], starts[5], 0.0105, 0.036, [black], parent=root)
+
+    # The wordmark, 4.5 cm wide, high on the front's left (seen from the front: Blender's +x).
+    wordmark("vital_logo", "levoit", 0.045, 0.012, 0x8E9194, root, lambda u, v: (0.07 - u * 0.045, yf + 0.0001, 0.44 + v * 0.012))
+
+    # The adapter's plug, low on the back near the right corner seen from behind, and its cable down to the floor.
+    cable = material("vital_cable", 0x1A1B1C, 0.5)
+    at = Vector((0.14, -hd, 0.035))
+    out = Vector((0, -1, 0))
+    tube("vital_cord_plug", [tuple(at - out * 0.002), tuple(at + out * 0.012)], 0.0045, [cable], parent=root)
+    drop = 0.035 - 0.0022
+    pts = [at + out * d for d in (0.0, 0.016, 0.024)]
+    pts += [at + out * (0.03 + 0.01 * k) - Vector((0, 0, drop * (1 - math.cos(k * math.pi / 8)))) for k in range(1, 5)]
+    pts += [pts[-1] + out * 0.02, pts[-1] + out * 0.06]
+    tube("vital_cord", [tuple(p) for p in pts], 0.0022, [cable], parent=root)
+    return root
+
+
+MODELS = {"levoit-core-300p": core300, "levoit-vital-200s": vital200s}

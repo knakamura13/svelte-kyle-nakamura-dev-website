@@ -71,7 +71,7 @@ class Panel:
         self.line(x - 0.12 * s, y + 0.48 * s, x + 0.12 * s, y + 0.48 * s, ink)
 
     def power(self, x, y, s, ink=WHITE):
-        self.circle(x, y, 0.42 * s, ink, start=-50, end=230)
+        self.circle(x, y, 0.42 * s, ink, start=-240, end=60)
         self.line(x, y + 0.02 * s, x, y + 0.5 * s, ink)
 
     def lock(self, x, y, s, ink=WHITE):
@@ -134,7 +134,53 @@ def core300(out):
     p.save(out, "levoit-core-300p")
 
 
-MODELS = {"levoit-core-300p": core300}
+def vital200s(out):
+    """Levoit Vital 200S (manual p. 5 callouts A to N, p. 6; the maker's top view). The whole top face inside the
+    fillet, 37.2 x 19.3 cm: a white rim about 2 mm wide, then glossy black. The louvred outlet at the back is cut out
+    (alpha 0; the slats are geometry). At the front, one row of touch icons, left to right from the front: auto, sleep,
+    fan speed, power inside the air-quality ring, timer, display lock, display off, with small indicators above them.
+    Coordinates here are x/0.186 and (distance toward the back)/0.0965."""
+    HW, HD = 0.186, 0.0965
+    w, h = 1024, round(1024 * HD / HW)
+    p = Panel(w, h)
+    X = lambda m: m / HW  # noqa: E731
+    Y = lambda m: m / HD  # noqa: E731
+    row = -0.064
+    s = X(0.013)
+    p.auto(X(-0.119), Y(row), s)
+    p.moon(X(-0.087), Y(row), s)
+    p.fan(X(-0.053), Y(row), s)
+    p.power(X(0.0), Y(row - 0.002), s)
+    p.wifi(X(0.0), Y(row + 0.016), X(0.008))
+    p.timer(X(0.052), Y(row), s)
+    p.lock(X(0.086), Y(row), s)
+    p.display_off(X(0.119), Y(row), s)
+    # The air-quality ring round the power button: lit blue while it runs (blue is "good").
+    for k in range(32):
+        a = 2 * math.pi * k / 32
+        p.circle(X(0.027 * math.cos(a)), Y(row - 0.002 + 0.027 * math.sin(a)), X(0.0012), BLUE, fill=True)
+    for x in (-0.059, -0.053, -0.047):
+        p.circle(X(x), Y(row + 0.014), X(0.0011), BLUE, fill=True)
+    for x in (0.044, 0.052, 0.060):
+        p.circle(X(x), Y(row + 0.014), X(0.0011), BLUE, fill=True)
+    for x in (-0.087, 0.086, 0.119):
+        p.circle(X(x), Y(row + 0.014), X(0.0011), WHITE, fill=True)
+    p.glow.save(f"{out}/levoit-vital-200s_panel_glow.png")
+    # The base: white rim, black glass with the marks printed dark, and the louvres cut out.
+    from PIL import ImageDraw as D
+    base = Image.new("RGBA", (w, h), (243, 243, 241, 255))
+    d = D.Draw(base)
+    px = lambda x, y: (w / 2 + x / HW * w / 2, h / 2 - y / HD * h / 2)  # noqa: E731
+    a, b = px(-0.184, 0.0945), px(0.184, -0.0945)
+    d.rounded_rectangle([a, b], radius=0.021 / HW * w / 2, fill=(*GLASS, 255))
+    mark = Image.new("RGBA", (w, h), (*PRINT, 255))
+    base.paste(mark, mask=p.glow.convert("L"))
+    a, b = px(-0.18, 0.092), px(0.18, -0.027)
+    d.rounded_rectangle([a, b], radius=0.012 / HW * w / 2, fill=(0, 0, 0, 0))
+    base.save(f"{out}/levoit-vital-200s_panel_base.png")
+
+
+MODELS = {"levoit-core-300p": core300, "levoit-vital-200s": vital200s}
 
 if __name__ == "__main__":
     out = sys.argv[1]

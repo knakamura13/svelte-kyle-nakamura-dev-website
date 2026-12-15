@@ -112,6 +112,29 @@ const levoitCore300P: PurifierModel = {
 };
 
 /**
+ * Levoit Vital 200S (LAP-V201S), a medium one. The maker's page prints "CADR : 250 CFM" without saying for which particle, and its
+ * room size (1862 ft² at 1 air change an hour with 8 ft ceilings) works back to the same 250 cfm; ENERGY STAR lists no record for
+ * it, so the figure is used as the smoke CADR but is unconfirmed. "39.6 x 21.7 x 50.2 cm", manual p. 2. The manual labels no inlet
+ * or outlet: the perforated front cover over the filters (p. 5) is the only perforated face, and the louvred grille on the top the
+ * only grille. Their sizes are measured off the maker's top view (27 px per cm) and front photo, and the manual's cover drawing.
+ */
+const levoitVital200S: PurifierModel = {
+	id: 'levoit-vital-200s',
+	name: 'Levoit Vital 200S air purifier',
+	kind: 'air-purifier',
+	size: 'medium',
+	body: { width: 0.396, depth: 0.217, height: 0.502 },
+	cadr: fromTopSpeed(250 * CFM),
+	outline: { shape: 'box', corner: 0.035 },
+	inlets: [{ shape: 'panel', face: 'front', across: 0, width: 0.264, from: 0.05, to: 0.395 }],
+	// The grille over the back of the top, 9.2 cm behind the middle to 2.7 cm in front of it.
+	outlets: [{ shape: 'slot', x: 0, z: 0.0325, width: 0.36, depth: 0.119, open: 0.5 }],
+	look: 'levoit-vital-200s',
+	source:
+		"Levoit Vital 200S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0166Y_0124A_LAP-V201S-WUS_LAP-V201S-KUS_Vital_200S-P_Smart_Air_Purifier_manual_US_A0-240924.pdf (read 2026-12-15): size 39.6 x 21.7 x 50.2 cm (p. 2), the front cover, filters and top grille (pp. 1 and 5); https://levoit.com/products/vital-200s-p-smart-air-purifier (read 2026-12-15): CADR 250 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed), and the top and front photos. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the photos and the cover drawing: the hole field's size and place, the grille's size and place, and the share of it the slats leave open."
+};
+
+/**
  * Coway Airmega Mighty AP-1512HH, the medium one. Smoke CADR 233 cfm at the highest speed, as the maker's page and the AHAM
  * directory (2016 and 2018 editions) print it. "16.8 x 18.3 x 9.6 in (W x H x D)", manual p. 1. The slotted outlet grille is
  * along the top at the back (manual p. 7); no manual says where the main inlet is, and the filters sit as flat panels behind the
@@ -153,7 +176,7 @@ const cowayAirmega400: PurifierModel = {
 		'Coway Airmega 400 (AP-2015F): smoke CADR 376 cfm at the highest speed, ENERGY STAR certified-product data, https://data.energystar.gov/resource/gaa3-swy6.json?pd_id=4512742 (read 2026-10-14; Coway\'s page https://cowaymega.com/products/airmega-400 prints 328, no unit, with no certified record behind it); size 22.8 x 14.8 x 14.8 in H x W x D (owner\'s manual https://original.accentuate.io/4791712645255/1590201445072/Coway-Airmega-300-400-Series-Manual.pdf p. 26); outlet grille on top and perforated side covers (pp. 9 and 14). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Not published and estimated: the sizes of the inlet and outlet.'
 };
 
-export const PURIFIER_MODELS: readonly PurifierModel[] = [levoitCore300P, cowayMighty, cowayAirmega400];
+export const PURIFIER_MODELS: readonly PurifierModel[] = [levoitCore300P, levoitVital200S, cowayMighty, cowayAirmega400];
 
 /** Every model the sandbox offers, in picker order. */
 export const DEVICE_MODELS: readonly DeviceModel[] = [...FAN_MODELS, ...PURIFIER_MODELS];

@@ -321,3 +321,53 @@ def export(root, path):
         export_yup=True,
     )
     return os.path.getsize(path), tris(objs)
+
+
+def top_face(name, hw, hd, corner, z, mats, parent=None, spacing=0.004):
+    """A flat rounded rectangle facing up at height z, its UV planar over it so the image's top is the device's back (-y)
+    and its left the device's right (+x), as `disc` maps a round one."""
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    ref, _ = outline(hw, hd, corner, spacing)
+    centre = bm.verts.new((0, 0, z))
+    ring = [bm.verts.new((*plan_point(hw, hd, corner, seg, t)[0], z)) for seg, t, _ in ref]
+    for i in range(len(ring)):
+        f = bm.faces.new([centre, ring[i], ring[(i + 1) % len(ring)]])
+        for loop in f.loops:
+            co = loop.vert.co
+            loop[uv].uv = (0.5 - co.x / (2 * hw), 0.5 - co.y / (2 * hd))
+    bm.normal_update()
+    return obj_from_bm(name, bm, mats, smooth=False, parent=parent)
+
+
+def side_band(name, hw, hd, corner, s0, s1, z0, z1, mats, proud=0.0004, parent=None, spacing=0.003, round_top=0.0):
+    """A strip of the body's side from arc length s0 to s1 round the plan (as `outline` measures it, from the back's
+    middle counter-clockwise seen from above) and from z0 to z1, standing `proud` out of it: trim, or a printed band.
+    With `round_top`, its top end is rounded over that height. UV: u along it, v up it, in metres."""
+    ref, perimeter = outline(hw, hd, corner, spacing / 4)
+    pts = [r for r in ref if s0 <= r[2] <= s1]
+    bm = bmesh.new()
+    uv = bm.loops.layers.uv.new("UVMap")
+    rows = 1 if not round_top else 8
+    cols = []
+    for seg, t, s in pts[:: max(1, len(pts) // max(1, math.ceil((s1 - s0) / spacing)))] + [pts[-1]]:
+        (x, y), (nx, ny) = plan_point(hw, hd, corner, seg, t)
+        f = (s - s0) / max(s1 - s0, 1e-9)
+        top = z1
+        if round_top:
+            # The top end is a half circle across the strip's width.
+            w = s1 - s0
+            top = z1 - round_top + math.sqrt(max(0.0, 1 - (2 * f - 1) ** 2)) * round_top if w > 0 else z1
+        col = [bm.verts.new((x + nx * proud, y + ny * proud, z0 + (top - z0) * r / rows)) for r in range(rows + 1)]
+        cols.append((col, s))
+    for (c0, sa), (c1, sb) in zip(cols, cols[1:]):
+        if sa == sb:
+            continue
+        for r in range(rows):
+            f = bm.faces.new([c0[r], c1[r], c1[r + 1], c0[r + 1]])
+            for loop in f.loops:
+                co = loop.vert.co
+                loop[uv].uv = ((sa if loop.vert in c0 else sb), co.z)
+    bm.normal_update()
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return obj_from_bm(name, bm, mats, parent=parent)

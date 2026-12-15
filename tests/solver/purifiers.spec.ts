@@ -28,21 +28,28 @@ const bySize = (size: PurifierModel['size']) => PURIFIER_MODELS.find((m) => m.si
 /** What each model's top-speed figure is as published, in cfm, and where. A transcription guard: the catalog's number is the cited one. */
 const PUBLISHED_CFM: Record<string, number> = {
 	'levoit-core-300p': 143,
+	'levoit-vital-200s': 250,
 	'coway-ap-1512hh': 233,
 	'coway-airmega-400': 376
 };
 
 test.describe('the purifiers in the catalog', () => {
-	test('there is one of each size, and each lists a top-speed figure as published', () => {
-		expect(PURIFIER_MODELS.map((m) => m.size)).toEqual(['small', 'medium', 'large']);
+	test('there is one of each size or more, and each lists a top-speed figure as published', () => {
+		expect([...new Set(PURIFIER_MODELS.map((m) => m.size))].sort()).toEqual(['large', 'medium', 'small']);
 		for (const model of PURIFIER_MODELS) {
 			expect(model.cadr.high / CFM, model.id).toBeCloseTo(PUBLISHED_CFM[model.id], 9);
 		}
-		// Bigger purifiers clean faster and are bigger.
-		const [small, medium, large] = [bySize('small'), bySize('medium'), bySize('large')];
-		expect(small.cadr.high).toBeLessThan(medium.cadr.high);
-		expect(medium.cadr.high).toBeLessThan(large.cadr.high);
-		expect(small.body.height).toBeLessThan(large.body.height);
+		// Bigger purifiers clean faster and are bigger: every small one is slower and shorter than every large one, and the
+		// sizes' average CADRs rise.
+		const of = (size: PurifierModel['size']) => PURIFIER_MODELS.filter((m) => m.size === size);
+		const mean = (size: PurifierModel['size']) => of(size).reduce((sum, m) => sum + m.cadr.high, 0) / of(size).length;
+		for (const small of of('small'))
+			for (const large of of('large')) {
+				expect(small.cadr.high, `${small.id} slower than ${large.id}`).toBeLessThan(large.cadr.high);
+				expect(small.body.height, `${small.id} shorter than ${large.id}`).toBeLessThan(large.body.height);
+			}
+		expect(mean('small')).toBeLessThan(mean('medium'));
+		expect(mean('medium')).toBeLessThan(mean('large'));
 	});
 
 	test('Sleep, Low and Medium are the top figure times the speed’s power mark, which is what each source line says', () => {
