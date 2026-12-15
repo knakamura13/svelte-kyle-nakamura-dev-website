@@ -29,7 +29,8 @@
 	onMount(() => {
 		let cancelled = false;
 		const draw = async () => {
-			const { renderThumbnails } = await import('./thumbnails');
+			const [{ renderThumbnails }, { loadDeviceLooks }] = await Promise.all([import('./thumbnails'), import('../../scene/deviceLooks')]);
+			await loadDeviceLooks(experience.models);
 			if (!cancelled) pictures = renderThumbnails(experience.models);
 		};
 		const idle = 'requestIdleCallback' in window ? requestIdleCallback(() => void draw(), { timeout: 600 }) : setTimeout(() => void draw(), 60);

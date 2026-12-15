@@ -5,7 +5,8 @@ import type { DeviceState } from '../../state';
 import { DeviceMeshes } from '../../scene/deviceMeshes';
 
 /**
- * The Build catalog's pictures, rendered once from the Stage's own device meshes (`scene/deviceMeshes.ts`) with a throwaway renderer:
+ * The Build catalog's pictures, rendered once from the Stage's own device meshes (`scene/deviceMeshes.ts`), with the 3D models of
+ * those that have one (load them first, `loadDeviceLooks`), with a throwaway renderer:
  * each model at three-quarters from the front and a little above, lit like a product shot, on a clear background. Browser only; the
  * catalog imports this when it first opens, so three.js stays out of the page's first script.
  */
@@ -20,7 +21,7 @@ export function renderThumbnails(models: readonly DeviceModel[], size = 224): Ma
 	const canvas = document.createElement('canvas');
 	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
 	const out = new Map<string, string>();
-	const meshes = new DeviceMeshes(new Map(models.map((model) => [model.id, model])));
+	const meshes = new DeviceMeshes(new Map(models.map((model) => [model.id, model])), { looks: true });
 	try {
 		renderer.setPixelRatio(1);
 		renderer.setSize(size, size, false);

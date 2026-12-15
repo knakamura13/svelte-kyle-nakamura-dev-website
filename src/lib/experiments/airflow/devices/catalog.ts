@@ -89,10 +89,12 @@ const fromTopSpeed = (high: number): PurifierModel['cadr'] => ({
 /**
  * Levoit Core 300-P (sold as the Core 300), the small one. Smoke CADR 143 cfm at the highest speed: the owner's manual, p. 2,
  * lists 143 / 153 / 167 cfm for smoke / dust / pollen, and the AHAM record for the Core 300 agrees. "8.7 x 8.7 x 14.2 in" is
- * read as an upright cylinder 8.7 in across (the drawings, manual pp. 5 and 8). Air goes in through the perforated lower band
- * all the way round and out through the ring grille on the top face around the control panel (manual p. 5). The sizes of those
- * openings are not published: the inlet band (about 6 in of the 14.2 in, from just above the base) and the outlet's open area
- * (a ring 7.8 in across round a 3.6 in disc, as an equivalent round outlet 0.176 m across) are read off an undimensioned drawing.
+ * read as an upright cylinder 22 cm across and 36 cm tall (manual p. 2, and the drawings on pp. 1 and 5). Air goes in through the
+ * perforated lower shell all the way round and out through the ring of swirl vanes on the top face round the control panel (manual
+ * p. 5, "L. Air Inlet" and "J. Air Outlet"). The sizes of those openings are not published. The holes run from 2 cm to 14.5 cm above
+ * the base, measured off the vector drawing on the manual's cover against the body's printed size. The vane ring is 20 cm across,
+ * 0.92 of the body's diameter in that drawing and in the maker's top view, round a control disc 11 cm across, and its vanes leave
+ * about half of it open, judged from the same photo.
  */
 const levoitCore300P: PurifierModel = {
 	id: 'levoit-core-300p',
@@ -102,11 +104,11 @@ const levoitCore300P: PurifierModel = {
 	body: { width: 8.7 * IN, depth: 8.7 * IN, height: 14.2 * IN },
 	cadr: fromTopSpeed(143 * CFM),
 	outline: { shape: 'cylinder' },
-	inlets: [{ shape: 'band', from: 0.02, to: 0.02 + 6 * IN }],
-	// The ring grille on the top, 7.8 in across, round the 3.6 in control panel.
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: (3.6 / 2) * IN, outer: (7.8 / 2) * IN }],
+	inlets: [{ shape: 'band', from: 0.02, to: 0.145 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.055, outer: 0.1, open: 0.5 }],
+	look: 'levoit-core-300p',
 	source:
-		'Levoit Core 300-P owner\'s manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0161Y_Core_300-p_Air_Purifier_manual_US_A2-241204_1.pdf (read 2026-10-14): smoke CADR 143 cfm at the highest speed (p. 2, Specifications), size 8.7 x 8.7 x 14.2 in (p. 2), inlet and outlet positions (p. 5). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from an undimensioned drawing: the inlet band\'s height and the outlet\'s open area.'
+		'Levoit Core 300-P owner\'s manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0161Y_Core_300-p_Air_Purifier_manual_US_A2-241204_1.pdf (read 2026-10-14): smoke CADR 143 cfm at the highest speed (p. 2, Specifications), size 8.7 x 8.7 x 14.2 in (p. 2), inlet and outlet positions (p. 5); https://levoit.com/products/core300-p-air-purifier (read 2026-12-15): the top view of the outlet. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the cover drawing and the top view: the inlet band\'s height, the outlet ring\'s diameters and the share of it the vanes leave open.'
 };
 
 /**

@@ -99,9 +99,9 @@ const SAMPLE_OUT = 0.001;
  * A purifier as the solver runs it: it draws `cadr` m³/s in through its inlets and blows the same air out of its outlets, cleaned of every
  * particle (`Sink`), and each outlet's push makes that air a jet. The openings are the real unit's (`PurifierModel.inlets`, `outlets`),
  * turned with the body's yaw: each cell takes the share of the flow that the area of the opening inside it bears to the whole. A cell an
- * outlet passes through is not also an intake. The flow leaves every outlet at the same speed, so each outlet carries the share of the
- * flow its area bears to all of them. Each outlet's push is the momentum its jet leaves with: its flow times its speed, ρ·Q·U, a steady
- * pressure rise of ρ·U² over its area, which does not follow a fan curve, because the pressure solve sets the flow. That is what keeps the
+ * outlet passes through is not also an intake. The flow leaves every outlet at the same speed, through the gaps in its grille (`Outlet.open`),
+ * so each outlet carries the share of the flow its open area bears to all of theirs. Each outlet's push is the momentum its jet leaves
+ * with: its flow times its speed, ρ·Q·U, a steady pressure rise of ρ·U² over its open area, which does not follow a fan curve, because the pressure solve sets the flow. That is what keeps the
  * flow and the jets the same on every grid. Null for a purifier none of whose outlets has air in front of it.
  */
 function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: PurifierModel, cadr: number, rho: number): { sink: Sink; jets: FanDisk[] } | null {
@@ -125,7 +125,7 @@ function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: 
 	};
 
 	const outletAreas = model.outlets.map((outlet) => samples(model, outlet, SAMPLE_SPACING).reduce((sum, s) => sum + s.area, 0));
-	const total = outletAreas.reduce((sum, a) => sum + a, 0);
+	const total = model.outlets.reduce((sum, outlet, n) => sum + outletAreas[n] * (outlet.open ?? 1), 0);
 	const speed = cadr / total;
 	const jets: FanDisk[] = [];
 	const outletArea = new Map<number, number>();
@@ -141,7 +141,7 @@ function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: 
 		const pushed = faces.faceWeight.reduce((sum, w) => sum + w, 0);
 		if (!(pushed > 0)) return;
 		// The push is spread over the faces it acts on: a face closed by a wall takes none, and the rest carry the whole momentum.
-		jets.push({ cells: Uint32Array.from(list), cellWeight: Float32Array.from(weights), ...faces, normal, area: outletAreas[n], qMax: 0, dpMax: (rho * speed * speed * covered) / pushed });
+		jets.push({ cells: Uint32Array.from(list), cellWeight: Float32Array.from(weights), ...faces, normal, area: outletAreas[n], qMax: 0, dpMax: (rho * speed * speed * (outlet.open ?? 1) * covered) / pushed });
 	});
 	if (!jets.length) return null;
 

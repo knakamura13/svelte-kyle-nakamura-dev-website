@@ -57,8 +57,12 @@ export type Opening =
 	/** On the top: a rectangle centred on (x, z), `width` m along x and `depth` m along z. */
 	| { shape: 'slot'; x: number; z: number; width: number; depth: number };
 
-/** An outlet blows along `direction` (the body's frame, a unit vector), or straight out of the surface it is on when none is given. */
-export type Outlet = Opening & { direction?: [number, number, number] };
+/**
+ * An outlet blows along `direction` (the body's frame, a unit vector), or straight out of the surface it is on when none is given. `open`
+ * is the share of its area its grille leaves open (1 if not given): the air leaves through the gaps between the vanes, so it leaves that
+ * much faster, and with that much more momentum, than its flow over the whole opening would.
+ */
+export type Outlet = Opening & { direction?: [number, number, number]; open?: number };
 
 export interface PurifierModel extends ModelBase {
 	kind: 'air-purifier';

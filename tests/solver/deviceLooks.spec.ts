@@ -1,0 +1,105 @@
+import { expect, test } from '@playwright/test';
+import { readFileSync, statSync } from 'node:fs';
+import { PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
+import { samples } from '../../src/lib/experiments/airflow/devices/openings';
+import type { Opening, PurifierModel } from '../../src/lib/experiments/airflow/devices/types';
+
+/**
+ * A purifier's 3D model must have its grilles where the solver draws and blows (`devices/openings.ts`): a model whose inlet
+ * is drawn on the front while the solver draws air in at the back would be a lie. These read each model's GLB (its parts'
+ * names and the bounds of their vertices, which glTF stores) and hold the parts named `purifier-inlet-<n>` and
+ * `purifier-outlet-<n>` to the catalog's openings, to 5 mm. A grille may sit up to 15 mm inside the body behind a flat
+ * opening (the well under the Core 300's vanes): that side of it is held to 15 mm.
+ */
+
+const ROOT = 'static/airflow/models/devices';
+const MM = 0.001;
+
+interface Bounds {
+	min: [number, number, number];
+	max: [number, number, number];
+}
+
+/** Each named node's mesh bounds in the model's frame (the exporter applies every transform, so nodes carry none). */
+function parts(file: string): Map<string, Bounds> {
+	const glb = readFileSync(file);
+	expect(glb.readUInt32LE(0), 'a GLB file').toBe(0x46546c67);
+	const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+	const out = new Map<string, Bounds>();
+	for (const node of json.nodes) {
+		expect(node.translation ?? node.rotation ?? node.scale ?? node.matrix, `${node.name} carries no transform`).toBeUndefined();
+		if (node.mesh === undefined) continue;
+		const bounds: Bounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+		for (const primitive of json.meshes[node.mesh].primitives) {
+			const accessor = json.accessors[primitive.attributes.POSITION];
+			for (let a = 0; a < 3; a++) {
+				bounds.min[a] = Math.min(bounds.min[a], accessor.min[a]);
+				bounds.max[a] = Math.max(bounds.max[a], accessor.max[a]);
+			}
+		}
+		out.set(node.name, bounds);
+	}
+	return out;
+}
+
+/** An opening's bounds in the model's frame, and the side of them that faces into the body (axis, and -1 for its low end), if it is flat. */
+function openingBounds(model: PurifierModel, opening: Opening) {
+	const bounds: Bounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+	for (const s of samples(model, opening, 0.002))
+		for (let a = 0; a < 3; a++) {
+			bounds.min[a] = Math.min(bounds.min[a], s.point[a]);
+			bounds.max[a] = Math.max(bounds.max[a], s.point[a]);
+		}
+	let inward: [axis: number, end: -1 | 1] | null = null;
+	if (opening.shape === 'ring' || opening.shape === 'slot') inward = [1, -1];
+	if (opening.shape === 'panel') inward = { front: [2, 1], back: [2, -1], left: [0, 1], right: [0, -1] }[opening.face] as [number, -1 | 1];
+	return { bounds, inward };
+}
+
+const withLooks = PURIFIER_MODELS.filter((model) => model.look);
+
+test('the Levoits have 3D models', () => {
+	const levoits = PURIFIER_MODELS.filter((model) => model.id.startsWith('levoit-'));
+	expect(levoits.length).toBeGreaterThan(0);
+	for (const model of levoits) expect(model.look, model.id).toBe(model.id);
+});
+
+for (const model of withLooks) {
+	test(`${model.name}: its model is small, stands on the floor in the body's size, and has its grilles where the catalog's openings are`, () => {
+		const file = `${ROOT}/${model.look}.glb`;
+		expect(statSync(file).size, 'under 1.5 MB').toBeLessThan(1.5e6);
+		const found = parts(file);
+
+		// The body: its base on the floor, centred, as wide, deep and tall as the catalog says to 5 mm (a cord or a foot may stick out behind or below).
+		const all: Bounds = { min: [Infinity, Infinity, Infinity], max: [-Infinity, -Infinity, -Infinity] };
+		for (const [name, b] of found)
+			if (!/cord|grommet/.test(name))
+				for (let a = 0; a < 3; a++) {
+					all.min[a] = Math.min(all.min[a], b.min[a]);
+					all.max[a] = Math.max(all.max[a], b.max[a]);
+				}
+		const { width, depth, height } = model.body;
+		expect(all.min[1], 'on the floor').toBeCloseTo(0, 3);
+		expect(Math.abs(all.max[1] - height), 'as tall as the body').toBeLessThan(5 * MM);
+		expect(Math.abs(all.max[0] - all.min[0] - width), 'as wide as the body').toBeLessThan(5 * MM);
+		expect(Math.abs(all.max[2] - all.min[2] - depth), 'as deep as the body').toBeLessThan(5 * MM);
+		for (const a of [0, 2]) expect(Math.abs(all.max[a] + all.min[a]) / 2, `centred on axis ${a}`).toBeLessThan(5 * MM);
+
+		expect(found.has('purifier-lamp'), 'a display that lights while it runs').toBe(true);
+		for (const [role, openings] of [['inlet', model.inlets], ['outlet', model.outlets]] as const) {
+			const named = [...found.keys()].filter((name) => name.startsWith(`purifier-${role}-`));
+			expect(named.sort(), `one part per ${role}`).toEqual(openings.map((_, n) => `purifier-${role}-${n}`).sort());
+			openings.forEach((opening, n) => {
+				const part = found.get(`purifier-${role}-${n}`)!;
+				const { bounds, inward } = openingBounds(model, opening);
+				for (let a = 0; a < 3; a++)
+					for (const end of [-1, 1] as const) {
+						const drawn = end < 0 ? part.min[a] : part.max[a];
+						const want = end < 0 ? bounds.min[a] : bounds.max[a];
+						const slack = inward && inward[0] === a && inward[1] === end ? 15 * MM : 5 * MM;
+						expect(Math.abs(drawn - want), `${role} ${n}: the ${end < 0 ? 'low' : 'high'} end on axis ${'xyz'[a]} (drawn ${drawn.toFixed(4)}, catalog ${want.toFixed(4)})`).toBeLessThanOrEqual(slack);
+					}
+			});
+		}
+	});
+}

@@ -77,6 +77,7 @@ test.describe('the device catalog', () => {
 		// A band may start at the base, and a ring with no hole is a disc.
 		const placing = /\.(inlets|outlets)\[\d+\]\.(x|z|across|direction\[\d\])$/;
 		const fromNought = /\.(inlets|outlets)\[\d+\]\.(from|inner|arc\[\d\])$/;
+		for (const model of PURIFIER_MODELS) for (const outlet of model.outlets) expect(outlet.open ?? 1, model.id).toBeLessThanOrEqual(1);
 		for (const model of DEVICE_MODELS)
 			for (const [path, value] of numbers(model, model.id)) {
 				expect(Number.isFinite(value), path).toBe(true);
@@ -146,7 +147,7 @@ test.describe('the device catalog', () => {
 					expect(sink.outlet.share.reduce((a, b) => a + b, 0), model.id).toBeCloseTo(1, 6);
 					expect(disk.qMax, model.id).toBe(0);
 					// Every outlet blows at one speed, its flow its share of the CADR by area, so the jets' momenta add up to ρ·Q·U.
-					const areas = model.outlets.map((o) => openingArea(model, o));
+					const areas = model.outlets.map((o) => openingArea(model, o) * (o.open ?? 1));
 					const speed = model.cadr.high / areas.reduce((a, b) => a + b, 0);
 					let push = 0;
 					model.outlets.forEach((_, n) => {

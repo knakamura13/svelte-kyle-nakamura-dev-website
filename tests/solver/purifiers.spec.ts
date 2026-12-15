@@ -80,7 +80,7 @@ test.describe('the purifiers in the catalog', () => {
 				}
 			}
 			// The jet leaves slower than a fan's would: a purifier's outlet is a grille over a large area.
-			const area = model.outlets.reduce((sum, o) => sum + openingArea(model, o), 0);
+			const area = model.outlets.reduce((sum, o) => sum + openingArea(model, o) * (o.open ?? 1), 0);
 			const speed = model.cadr.high / area;
 			expect(speed, `${model.id}: ${speed.toFixed(1)} m/s`).toBeLessThan(8);
 		}
