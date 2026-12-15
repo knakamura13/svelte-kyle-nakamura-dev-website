@@ -8,7 +8,7 @@ import { isExterior, type HomePlan, type OpeningSpec } from '../../src/lib/exper
 import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
 import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
 import { Selection, anchorOf, cutSill, deviceBox, openingBox, pickTarget, rayBox, wallDistance, type PickScene, type Vec3 } from '../../src/lib/experiments/airflow/scene/selection';
-import { CUT_HEIGHT, DOWN_HEIGHT, type WallMode } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
+import { DOWN_HEIGHT, type WallMode } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
 import { LIMITS, blankSetup, type DeviceState } from '../../src/lib/experiments/airflow/state';
 import { formatSpeed } from '../../src/lib/experiments/airflow/units';
 import { vectorToBearing } from '../../src/lib/experiments/airflow/directionWords';
@@ -343,7 +343,7 @@ test.describe('picking in the 3D world', () => {
 		home.dispose();
 	});
 
-	test('in cutaway, the wall between the camera and the room drops and its windows are chosen from the world by their place on its cap', () => {
+	test('in cutaway, the wall between the camera and the room drops out of sight, and its windows stand whole and are chosen where they stand', () => {
 		const plan = plans.find((p) => p.id === 'two-bedroom')!;
 		const home = new Home(plan, new Materials(1, null), null, { furniture: false });
 		// At eye level outside the west wall, looking east into the living room: the west wall is cut, the walls beyond stand.
@@ -351,25 +351,21 @@ test.describe('picking in the 3D world', () => {
 		const { walls, cutAt } = wallsIn(home, 'cutaway', look);
 		const west = plan.openings.filter((o) => 'facade' in o.placement && o.placement.facade === 'west');
 		expect(west.length).toBeGreaterThan(0);
-		for (const opening of west) expect(cutAt(opening.id), `${opening.id} is in the cut wall`).toBeCloseTo(CUT_HEIGHT, 6);
+		// A hidden wall's windows stand whole (ghosts), so none of them is cut.
+		for (const opening of west) expect(cutAt(opening.id), `${opening.id} stands whole on the hidden wall`).toBeNull();
+		expect(walls.filter((box) => box.max[0] < 0.01), 'no solid part of the west wall stands').toEqual([]);
 		const east = plan.openings.filter((o) => 'facade' in o.placement && o.placement.facade === 'east');
 		for (const opening of east) expect(cutAt(opening.id), `${opening.id} stands`).toBeNull();
-		// The camera looks over the cut wall into the room: nothing stops the ray before the room, and it chooses no window on the way.
+		// The camera looks through where the wall was: no wall stops the ray before the room.
 		const origin: Vec3 = [-2, 1.6, 5.4];
 		expect(wallDistance(origin, [1, 0, 0], walls)).toBeGreaterThan(2.2);
 		const scene: PickScene = { plan, devices: [], models, probes: [], furniture: false, walls, cutAt };
 		for (const opening of west) {
 			const { placement } = opening as { placement: { center: number } };
-			expect(pickTarget([-2, 1.6, placement.center], [1, 0, 0], scene, ['opening']), `${opening.id}: over its cut wall`).toBeNull();
-			// From the camera, down at the cap where the window was: the window, whose menu then opens beside it.
-			const target: Vec3 = [-0.1, CUT_HEIGHT, placement.center];
-			const d: Vec3 = [target[0] - origin[0], target[1] - origin[1], target[2] - origin[2]];
-			const length = Math.hypot(...d);
-			expect(pickTarget(origin, [d[0] / length, d[1] / length, d[2] / length], scene, ['opening'])?.id, `${opening.id}: at its place on the cap`).toBe(opening.id);
-			// What is drawn there: a strip the window's width on the cap, the depth of the wall.
-			const sill = cutSill(plan, opening, CUT_HEIGHT)!;
-			expect(sill.min).toEqual([-0.2, CUT_HEIGHT, expect.closeTo(placement.center - opening.width / 2, 9)]);
-			expect(sill.max).toEqual([0, expect.closeTo(CUT_HEIGHT + 0.012, 9), expect.closeTo(placement.center + opening.width / 2, 9)]);
+			// At the ghost window: the window, whose menu then opens beside it. Below its sill, where the wall was: no window.
+			const middle = opening.sill + opening.height / 2;
+			expect(pickTarget([-2, middle, placement.center], [1, 0, 0], scene, ['opening'])?.id, `${opening.id}: at the ghost window`).toBe(opening.id);
+			expect(pickTarget([-2, 0.1, placement.center], [1, 0, 0], scene, ['opening']), `${opening.id}: under its sill`).toBeNull();
 		}
 		home.dispose();
 	});

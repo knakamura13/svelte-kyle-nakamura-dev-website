@@ -6,7 +6,7 @@ import { FURNITURE_FILES, type FurnitureFile, type LookAssets } from '../../src/
 import { buildFurniture, chooseFacing, hasRecipe, uniformFit, wallDistances } from '../../src/lib/experiments/airflow/scene/look/furniture';
 import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
 import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
-import { CUT_HEIGHT, DOWN_HEIGHT } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
+import { DOWN_HEIGHT } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
 
 /**
  * The Home as the world draws it (`scene/look/home.ts`), checked in Node without its CC0 assets: the furniture is then plain blocks and
@@ -64,7 +64,7 @@ test.describe('the Home', () => {
 		expect(home.walls.heights.every((h) => h === DOWN_HEIGHT)).toBe(true);
 		home.update(view, 'cutaway', 0, true);
 		const heights = home.walls.heights;
-		expect(heights.some((h) => h === CUT_HEIGHT) && heights.some((h) => h === plan.ceiling), 'some walls cut and some standing').toBe(true);
+		expect(heights.some((h) => h === 0) && heights.some((h) => h === plan.ceiling), 'some walls hidden and some standing').toBe(true);
 		// Eased: a step moves toward the goal, and enough steps settle it.
 		expect(home.update(view, 'up', 1 / 60, false), 'still moving after one frame').toBe(true);
 		let moving = true;
