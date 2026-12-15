@@ -185,12 +185,6 @@ export class DeviceEditor {
 		return DeviceMeshes.deviceOf(hit.object);
 	}
 
-	/** The floor or furniture under the pointer, or null where there is none or a standing wall is in front of it (the fan stays where it was). */
-	private surfaceAt(at: { x: number; y: number }) {
-		const under = pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces());
-		return under && !this.host.walled?.(under) ? under : null;
-	}
-
 	/** Starts, follows and ends a drag of what `grabAt` returned. A ring snaps to its step unless `free` (Shift held). */
 	dragTo(grab: Grab, at: { x: number; y: number }, phase: 'start' | 'move' | 'end', device: DeviceState | undefined, free = false) {
 		if (!device) return;
@@ -200,7 +194,7 @@ export class DeviceEditor {
 		}
 		if (phase === 'start') {
 			this.host.select(grab.id);
-			const under = grab.part === 'body' ? this.surfaceAt(at) : null;
+			const under = grab.part === 'body' ? pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces()) : null;
 			this.drag = { grab, offset: under ? { x: device.x - under.x, z: device.z - under.z } : { x: 0, z: 0 } };
 			return;
 		}
@@ -209,8 +203,11 @@ export class DeviceEditor {
 		const ray = this.aimRay(at);
 		const model = this.host.models.get(device.model);
 		if (grab.part === 'body') {
-			const under = this.surfaceAt(at);
-			if (under) this.host.move(grab.id, under.x + drag.offset.x, under.z + drag.offset.z);
+			const under = pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces());
+			// Where the device would stand, not the floor under the pointer: a press high on a fan near a wall looks through the fan at
+			// floor behind the wall, though the fan itself stays in front of it. A device that would stand behind a standing wall stays put.
+			const to = under && { x: under.x + drag.offset.x, y: under.y, z: under.z + drag.offset.z };
+			if (to && !this.host.walled?.(to)) this.host.move(grab.id, to.x, to.z);
 		} else if (grab.part === 'turn' && model) {
 			// The ring lies at the head's height: where the pointer meets that plane is the way to face.
 			const head = headPosition(model, device);

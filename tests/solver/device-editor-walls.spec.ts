@@ -22,7 +22,7 @@ const models = new Map(DEVICE_MODELS.map((model) => [model.id, model]));
 const fan = DEVICE_MODELS.find((model) => model.kind === 'box-fan')!;
 const WALL_X = 7.8;
 
-function scene(x: number) {
+function scene(x: number, yaw = 0) {
 	const home = new Home(plan, new Materials(1, null), null, { furniture: false });
 	home.update({ camera: { x: 6.2, z: 6 }, focus: { x: 7, z: 6 }, zoom: 0.1 }, 'up', 0, true);
 	for (const surface of home.pickables) surface.updateMatrixWorld(true);
@@ -31,7 +31,7 @@ function scene(x: number) {
 	camera.lookAt(9.5, 0.4, 6);
 	camera.updateProjectionMatrix();
 	camera.updateMatrixWorld(true);
-	const device: DeviceState = { id: 'fan', model: fan.id, x, z: 6, y: 0, yaw: 0, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+	const device: DeviceState = { id: 'fan', model: fan.id, x, z: 6, y: 0, yaw, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
 	const meshes = new DeviceMeshes(models);
 	meshes.update([device], 0, 1.1, null);
 	meshes.group.updateMatrixWorld(true);
@@ -71,4 +71,23 @@ test('a fan dragged over a standing wall stays on the near side, and follows the
 	editor.dragTo(grab, at(9.5, 0, 6), 'end', device);
 	expect(moves.length, 'over the wall the fan is not moved').toBe(before);
 	for (const [x] of moves) expect(x).toBeLessThan(WALL_X);
+});
+
+test('a fan near a wall, pressed high on its body, slides along the wall: the floor seen through it is behind the wall, but the fan is not', () => {
+	for (const [x, yaw, high] of [
+		[7.45, 0, 0.5],
+		[7.6, 90, 0.5],
+		[7.45, 0, 0.3],
+		[7, 0, 0.5]
+	] as const) {
+		const { editor, device, moves, at } = scene(x, yaw);
+		const press = at(x, high, 6);
+		const grab = editor.grabAt(press, null);
+		expect(grab, `${x} ${yaw} ${high}: the press takes the fan`).toEqual({ part: 'body', id: 'fan' });
+		editor.dragTo(grab!, press, 'start', device);
+		for (const dz of [0.1, 0.2, 0.3, 0.4, 0.5]) editor.dragTo(grab!, at(x, high, 6 + dz), 'move', device);
+		expect(moves.length, `${x} ${yaw} ${high}: the fan follows`).toBe(5);
+		expect(moves.at(-1)![1], `${x} ${yaw} ${high}: along the wall`).toBeGreaterThan(6.4);
+		for (const [mx] of moves) expect(mx).toBeLessThan(WALL_X);
+	}
 });
