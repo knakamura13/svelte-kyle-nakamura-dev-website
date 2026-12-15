@@ -308,6 +308,8 @@ export interface SelectionParams {
 	tool: Tool;
 	selection: Target | null;
 	hovered: Target | null;
+	/** Whether the chosen thing's context menu (the card beside it in the view) is open. */
+	menu?: boolean;
 	/** Chooses a thing, or nothing; `menu` opens its context menu. */
 	select(target: Target | null, menu?: boolean): void;
 	/** What is under the pointer now, for the highlight and the cursor. */
@@ -628,8 +630,9 @@ export class Selection {
 		this.resolution.set(Math.max(1, box.width), Math.max(1, box.height));
 		this.drawSills();
 		const { selection, hovered, drag } = this.host.params;
-		// A chosen door whose wall the cutaway hid is let go, which closes its menu: no outline or menu floats over the bare floor.
-		if (selection && this.hidden(selection)) this.host.params.select(null);
+		// A chosen door whose wall the cutaway hid stays chosen (the Inspector still shows it), but its menu beside it in the view closes,
+		// and it has no outline: nothing floats over the bare floor.
+		if (selection && this.host.params.menu && this.hidden(selection)) this.host.params.select(selection, false);
 		const chosen = selection && !this.hidden(selection) ? selection : null;
 		this.draw(this.chosen, 'chosen', chosen);
 		const under = hovered && !(selection && hovered.kind === selection.kind && hovered.id === selection.id) ? hovered : null;

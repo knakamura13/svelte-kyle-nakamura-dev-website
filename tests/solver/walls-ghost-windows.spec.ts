@@ -120,7 +120,7 @@ test('the shadow map is redrawn on every frame a wall’s pieces appear or disap
 		}
 });
 
-test('a door chosen when its wall is hidden is let go, so no outline or menu floats over the bare floor', () => {
+test('a door chosen when its wall is hidden stays chosen, but its menu in the view closes and no outline floats over the bare floor', () => {
 	const { plan, home, look } = ownView('two-bedroom');
 	const walls = home.walls;
 	const door = plan.openings.find((o) => (o.kind === 'door' || o.kind === 'sliding-door') && walls.openingCut(o.id) === 0)!;
@@ -128,8 +128,23 @@ test('a door chosen when its wall is hidden is let go, so no outline or menu flo
 	camera.position.set(look.camera.x, 9, look.camera.z);
 	camera.lookAt(look.focus.x, 0, look.focus.z);
 	camera.updateMatrixWorld();
-	const chosen: (Target | null)[] = [];
-	const params = { tool: 'select', selection: { kind: 'opening', id: door.id } as Target | null, hovered: { kind: 'opening', id: door.id } as Target | null, select: (target: Target | null) => chosen.push(target), hover() {}, setup: { devices: [], furniture: false }, probes: [], drag: null };
+	const chosen: [Target | null, boolean | undefined][] = [];
+	const target: Target = { kind: 'opening', id: door.id };
+	const params = {
+		tool: 'select',
+		selection: target as Target | null,
+		menu: true,
+		hovered: target as Target | null,
+		select(next: Target | null, menu?: boolean) {
+			chosen.push([next, menu]);
+			params.selection = next;
+			params.menu = !!next && !!menu;
+		},
+		hover() {},
+		setup: { devices: [], furniture: false },
+		probes: [],
+		drag: null
+	};
 	const selection = new Selection({
 		camera,
 		rect: () => ({ left: 0, top: 0, width: 1440, height: 900 }) as DOMRect,
@@ -139,7 +154,9 @@ test('a door chosen when its wall is hidden is let go, so no outline or menu flo
 		walls: () => ({ boxes: walls.standingBoxes(), cut: (id) => walls.openingCut(id) })
 	});
 	selection.update(0, true);
-	expect(chosen, 'the door is let go').toEqual([null]);
+	expect(chosen, 'the door stays chosen, its menu closed').toEqual([[target, false]]);
+	selection.update(0, true);
+	expect(chosen.length, 'once: a closed menu is not closed again each frame').toBe(1);
 	const lines = selection as unknown as { chosen: { visible: boolean }; under: { visible: boolean } };
 	expect(lines.chosen.visible, 'no outline for the chosen door').toBe(false);
 	expect(lines.under.visible, 'no outline for the hovered door').toBe(false);
