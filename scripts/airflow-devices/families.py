@@ -256,7 +256,10 @@ def drum(p):
         image, (tw, th) = honeycomb(40, 3, style[1])
         mesh = material(f"{p['id']}_mesh", 0xFFFFFF, 0.5, base=save_image(f"{p['id']}_honeycomb", image), mask=True)
         # Cells about 6 mm across.
-        annulus("purifier-outlet-0", r_in + 0.0005, r_out - 0.0005, H - 0.004, [mesh], root, tile=(0.012, 0.012 * th / tw))
+        outlet = annulus("purifier-outlet-0", r_in + 0.0005, r_out - 0.0005, H - 0.004, [mesh], root, tile=(0.012, 0.012 * th / tw))
+        # The mesh's holes are cut by its texture, which the model's geometry does not show: its open share goes with the part, for the
+        # catalog's `open` to be checked against (tests/solver/deviceLooks.spec.ts).
+        outlet["open"] = round(float(1 - image[..., 3].mean()), 3)
     else:
         _, n, sweep, colour = style
         vanes("purifier-outlet-0", r_in, r_out, H - well, H - 0.002, n, sweep, p.get("vane_thick", 0.0012), [material(f"{p['id']}_vanes", colour, 0.45)], root)
@@ -348,14 +351,14 @@ def slab(p):
         for xc in p.get("ribs", ()):
             slab_box((xc - 0.001, y0), (xc + 0.001, y1), H - depth + 0.001, H - 0.0018)
     else:
-        # Wide blades across the opening, each turned `tilt` degrees about its long axis so the air leaves toward the front.
+        # Blades across the opening, standing on edge and leaning `tilt` degrees toward the front, the way the air leaves them.
         tilt = math.radians(p.get("tilt", 15))
-        bw = (y1 - y0) / count * 0.92
+        bw = (depth - 0.002) / math.cos(tilt)  # each blade's width along the air's path, so it stays inside the well
         for k in range(count):
             yc = y0 + (y1 - y0) * (k + 0.5) / count
-            zc = H - depth / 2 - 0.001
-            half = Vector((0, bw / 2 * math.cos(tilt), bw / 2 * math.sin(tilt)))
-            th = Vector((0, -math.sin(tilt), math.cos(tilt))) * 0.0012
+            zc = H - depth / 2 - 0.0005
+            half = Vector((0, bw / 2 * math.sin(tilt), bw / 2 * math.cos(tilt)))
+            th = Vector((0, math.cos(tilt), -math.sin(tilt))) * 0.0006
             pts = [Vector((0, yc, zc)) + s1 * half + s2 * th for s1, s2 in ((-1, -1), (1, -1), (1, 1), (-1, 1))]
             v = [bm.verts.new((x, q.y, q.z)) for x in (x0 + t, x1 - t) for q in pts]
             for f in ((0, 1, 2, 3), (7, 6, 5, 4), (0, 4, 5, 1), (1, 5, 6, 2), (2, 6, 7, 3), (3, 7, 4, 0)):

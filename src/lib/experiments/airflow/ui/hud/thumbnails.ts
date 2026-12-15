@@ -3,25 +3,37 @@ import { deviceDefaults } from '../../devices/placement';
 import type { DeviceModel } from '../../devices/types';
 import type { DeviceState } from '../../state';
 import { DeviceMeshes } from '../../scene/deviceMeshes';
+import { deviceLookSettled } from '../../scene/deviceLooks';
 
 /**
- * The Build catalog's pictures, rendered once from the Stage's own device meshes (`scene/deviceMeshes.ts`), with the 3D models of
- * those that have one (load them first, `loadDeviceLooks`), with a throwaway renderer:
+ * The Build catalog's pictures, rendered from the Stage's own device meshes (`scene/deviceMeshes.ts`) with a throwaway renderer. A
+ * device whose 3D model has not arrived yet is drawn as its stand-in, and drawn again on a later call once the model has arrived
+ * (`deviceLookSettled`): a picture is kept only when it is final, so a slow model holds back no other picture.
  * each model at three-quarters from the front and a little above, lit like a product shot, on a clear background. Browser only; the
  * catalog imports this when it first opens, so three.js stays out of the page's first script.
  */
 
-let cache: Map<string, string> | null = null;
+/** The final pictures, by model id. */
+const cache = new Map<string, string>();
+
+/** Whether a model's picture will not change: it has no 3D model, or its model has arrived or failed. */
+const final = (model: DeviceModel) => !(model.kind === 'air-purifier' && model.look) || deviceLookSettled(model.look);
 
 /** Where the camera looks from, as a direction from the device: in front of it (a device faces north, -z), to its left and above. */
 const VIEW = new Vector3(-0.62, 0.48, -1).normalize();
 
+/** Every model's picture: the final ones kept from before, the rest drawn now. */
 export function renderThumbnails(models: readonly DeviceModel[], size = 224): Map<string, string> {
-	if (cache && models.every((model) => cache!.has(model.id))) return cache;
+	const out = new Map<string, string>();
+	const todo = models.filter((model) => {
+		const kept = cache.get(model.id);
+		if (kept) out.set(model.id, kept);
+		return !kept;
+	});
+	if (!todo.length) return out;
 	const canvas = document.createElement('canvas');
 	const renderer = new WebGLRenderer({ canvas, antialias: true, alpha: true, preserveDrawingBuffer: true });
-	const out = new Map<string, string>();
-	const meshes = new DeviceMeshes(new Map(models.map((model) => [model.id, model])), { looks: true });
+	const meshes = new DeviceMeshes(new Map(todo.map((model) => [model.id, model])), { looks: true });
 	try {
 		renderer.setPixelRatio(1);
 		renderer.setSize(size, size, false);
@@ -37,7 +49,7 @@ export function renderThumbnails(models: readonly DeviceModel[], size = 224): Ma
 		const box = new Box3();
 		const part = new Box3();
 		const centre = new Vector3();
-		for (const model of models) {
+		for (const model of todo) {
 			const device: DeviceState = { ...deviceDefaults(model), id: 'thumbnail', x: 0, z: 0, y: 0, yaw: 0, power: 2 / 3 };
 			meshes.update([device], 0, -40, null);
 			// The device only, not its symbol.
@@ -59,7 +71,9 @@ export function renderThumbnails(models: readonly DeviceModel[], size = 224): Ma
 			camera.position.copy(centre).addScaledVector(VIEW, distance);
 			camera.lookAt(centre);
 			renderer.render(scene, camera);
-			out.set(model.id, canvas.toDataURL('image/png'));
+			const picture = canvas.toDataURL('image/png');
+			out.set(model.id, picture);
+			if (final(model)) cache.set(model.id, picture);
 		}
 	} catch (error) {
 		console.warn('The catalog pictures could not be drawn.', error);
@@ -68,6 +82,5 @@ export function renderThumbnails(models: readonly DeviceModel[], size = 224): Ma
 		renderer.dispose();
 		renderer.forceContextLoss();
 	}
-	if (out.size === models.length) cache = out;
 	return out;
 }

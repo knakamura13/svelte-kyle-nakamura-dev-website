@@ -105,10 +105,10 @@ const levoitCore300P: PurifierModel = {
 	cadr: fromTopSpeed(143 * CFM),
 	outline: { shape: 'cylinder' },
 	inlets: [{ shape: 'band', from: 0.02, to: 0.145 }],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.055, outer: 0.1, open: 0.5 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.055, outer: 0.1, open: 0.84 }],
 	look: 'levoit-core-300p',
 	source:
-		"Levoit Core 300-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0161Y_Core_300-p_Air_Purifier_manual_US_A2-241204_1.pdf (read 2026-10-14): smoke CADR 143 cfm at the highest speed (p. 2, Specifications), size 8.7 x 8.7 x 14.2 in (p. 2), inlet and outlet positions (p. 5); https://levoit.com/products/core300-p-air-purifier (read 2026-12-15): the top view of the outlet. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the cover drawing and the top view: the inlet band's height, the outlet ring's diameters and the share of it the vanes leave open."
+		"Levoit Core 300-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0161Y_Core_300-p_Air_Purifier_manual_US_A2-241204_1.pdf (read 2026-10-14): smoke CADR 143 cfm at the highest speed (p. 2, Specifications), size 8.7 x 8.7 x 14.2 in (p. 2), inlet and outlet positions (p. 5); https://levoit.com/products/core300-p-air-purifier (read 2026-12-15): the top view of the outlet. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the cover drawing and the top view: the inlet band's height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its vanes leave open."
 };
 
 /**
@@ -128,10 +128,10 @@ const levoitVital200S: PurifierModel = {
 	outline: { shape: 'box', corner: 0.035 },
 	inlets: [{ shape: 'panel', face: 'front', across: 0, width: 0.264, from: 0.05, to: 0.395 }],
 	// The grille over the back of the top, 9.2 cm behind the middle to 2.7 cm in front of it.
-	outlets: [{ shape: 'slot', x: 0, z: 0.0325, width: 0.36, depth: 0.119, open: 0.5 }],
+	outlets: [{ shape: 'slot', x: 0, z: 0.0325, width: 0.36, depth: 0.119, open: 0.79 }],
 	look: 'levoit-vital-200s',
 	source:
-		"Levoit Vital 200S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0166Y_0124A_LAP-V201S-WUS_LAP-V201S-KUS_Vital_200S-P_Smart_Air_Purifier_manual_US_A0-240924.pdf (read 2026-12-15): size 39.6 x 21.7 x 50.2 cm (p. 2), the front cover, filters and top grille (pp. 1 and 5); https://levoit.com/products/vital-200s-p-smart-air-purifier (read 2026-12-15): CADR 250 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed), and the top and front photos. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the photos and the cover drawing: the hole field's size and place, the grille's size and place, and the share of it the slats leave open."
+		"Levoit Vital 200S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0166Y_0124A_LAP-V201S-WUS_LAP-V201S-KUS_Vital_200S-P_Smart_Air_Purifier_manual_US_A0-240924.pdf (read 2026-12-15): size 39.6 x 21.7 x 50.2 cm (p. 2), the front cover, filters and top grille (pp. 1 and 5); https://levoit.com/products/vital-200s-p-smart-air-purifier (read 2026-12-15): CADR 250 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed), and the top and front photos. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the photos and the cover drawing: the hole field's size and place, the grille's size and place. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its slats leave open."
 };
 
 /**
@@ -146,10 +146,10 @@ const levoitCoreMini: PurifierModel = {
 	cadr: fromTopSpeed(34 * CFM),
 	outline: { shape: 'cylinder' },
 	inlets: [{ shape: 'band', from: 0.02, to: 0.105 }],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.0325, outer: 0.0725, open: 0.5 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.0325, outer: 0.0725, open: 0.83 }],
 	look: 'levoit-core-mini',
 	source:
-		"Levoit Core Mini owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0098A_0106A_LAP-C161-WUS_LAP-C161-KUS_Core_Mini_Air_Purifier_manual_US_A2-241212.pdf (read 2026-12-15): the inlet and outlet (p. 4); https://levoit.com/products/core-mini-p-air-purifier (read 2026-12-15): size 16.4 x 16.4 x 26.4 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 34 cfm (LAP-C161-WUS). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the manual's drawing and the maker's photos: the inlet band's height, the outlet ring's diameters and the share of it the vanes leave open."
+		"Levoit Core Mini owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0098A_0106A_LAP-C161-WUS_LAP-C161-KUS_Core_Mini_Air_Purifier_manual_US_A2-241212.pdf (read 2026-12-15): the inlet and outlet (p. 4); https://levoit.com/products/core-mini-p-air-purifier (read 2026-12-15): size 16.4 x 16.4 x 26.4 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 34 cfm (LAP-C161-WUS). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the manual's drawing and the maker's photos: the inlet band's height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its vanes leave open."
 };
 
 /**
@@ -164,10 +164,10 @@ const levoitCore300S: PurifierModel = {
 	cadr: fromTopSpeed(141 * CFM),
 	outline: { shape: 'cylinder' },
 	inlets: [{ shape: 'band', from: 0.02, to: 0.145 }],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.055, outer: 0.1, open: 0.5 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.055, outer: 0.1, open: 0.84 }],
 	look: 'levoit-core-300s',
 	source:
-		"Levoit Core 300S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0073A_Core_300S-P_Smart_Air_Purifier_manual_US_A2-240918_4855d907-1d27-4231-ad1c-82899f56e370.pdf (read 2026-12-15): size 22 x 22 x 36 cm (p. 2), inlets and outlets (p. 5); https://levoit.com/products/core-300s-p-smart-air-purifier (read 2026-12-15): CADR 141 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawing and the maker's photos, as for the Core 300: the inlet band's height, the outlet ring's diameters and the share of it the vanes leave open."
+		"Levoit Core 300S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0073A_Core_300S-P_Smart_Air_Purifier_manual_US_A2-240918_4855d907-1d27-4231-ad1c-82899f56e370.pdf (read 2026-12-15): size 22 x 22 x 36 cm (p. 2), inlets and outlets (p. 5); https://levoit.com/products/core-300s-p-smart-air-purifier (read 2026-12-15): CADR 141 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawing and the maker's photos, as for the Core 300: the inlet band's height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its vanes leave open."
 };
 
 /**
@@ -182,10 +182,10 @@ const levoitCore400S: PurifierModel = {
 	cadr: fromTopSpeed(231 * CFM),
 	outline: { shape: 'cylinder' },
 	inlets: [{ shape: 'band', from: 0.05, to: 0.205 }],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.06, outer: 0.125, open: 0.5 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.06, outer: 0.125, open: 0.85 }],
 	look: 'levoit-core-400s',
 	source:
-		"Levoit Core 400S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0162Y_0072B_0102B_0102C_Core_400S-P_Smart_Air_Purifier_manual_US_A1-241202.pdf (read 2026-12-15): inlets and outlets (p. 4); https://levoit.com/products/core-400s-p-smart-air-purifier (read 2026-12-15): size 27.4 x 27.4 x 52 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 231 cfm. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the manual's drawing and the maker's photos: the inlet band's height, the outlet ring's diameters and the share of it the vanes leave open."
+		"Levoit Core 400S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0162Y_0072B_0102B_0102C_Core_400S-P_Smart_Air_Purifier_manual_US_A1-241202.pdf (read 2026-12-15): inlets and outlets (p. 4); https://levoit.com/products/core-400s-p-smart-air-purifier (read 2026-12-15): size 27.4 x 27.4 x 52 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 231 cfm. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the manual's drawing and the maker's photos: the inlet band's height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its vanes leave open."
 };
 
 /**
@@ -205,10 +205,10 @@ const levoitCore600S: PurifierModel = {
 		{ shape: 'panel', face: 'back', across: 0, width: 0.22, from: 0.05, to: 0.27 },
 		{ shape: 'panel', face: 'left', across: 0, width: 0.22, from: 0.05, to: 0.27 }
 	],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.06, outer: 0.13, open: 0.7 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.06, outer: 0.13, open: 0.76 }],
 	look: 'levoit-core-600s',
 	source:
-		"Levoit Core 600S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0091A_LAP-C601S-WUS_Core_600S-P_Smart_Air_Purifier_manual_US_A2-241014.pdf (read 2026-12-15): inlets and outlet (p. 4); https://levoit.com/products/core-600s-p-smart-air-purifier (read 2026-12-15): size 31.3 x 31.3 x 60 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 391 cfm (LAP-C601S-WUS). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the manual's drawings and the maker's photos: the plan's corner radius, the fields' size and height, the outlet ring's diameters and the share of it the slats leave open."
+		"Levoit Core 600S-P owner's manual, https://levoit.com/cdn/shop/files/HEAPAPLVSUS0091A_LAP-C601S-WUS_Core_600S-P_Smart_Air_Purifier_manual_US_A2-241014.pdf (read 2026-12-15): inlets and outlet (p. 4); https://levoit.com/products/core-600s-p-smart-air-purifier (read 2026-12-15): size 31.3 x 31.3 x 60 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 391 cfm (LAP-C601S-WUS). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the manual's drawings and the maker's photos: the plan's corner radius, the fields' size and height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its slats leave open."
 };
 
 /**
@@ -226,7 +226,7 @@ const levoitEleva300X: PurifierModel = {
 	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.065, outer: 0.101, open: 0.85 }],
 	look: 'levoit-eleva-300x',
 	source:
-		"Levoit Eleva 300X owner's manual, https://levoit.com/cdn/shop/files/6100000131_LAP-C341S-WUSZ_Air_Purifier_manual_US_A4-260630_1.pdf (read 2026-12-15): inlet and outlet (p. 5), controls (p. 6); https://levoit.com/products/levoit-eleva-300-smart-air-purifier (read 2026-12-15): size 23.8 x 23.8 x 38.3 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 161 cfm (LAP-C341S-WUSZ). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawings and the maker's photos: the inlet's height, the outlet ring's diameters and the share of it the mesh leaves open."
+		"Levoit Eleva 300X owner's manual, https://levoit.com/cdn/shop/files/6100000131_LAP-C341S-WUSZ_Air_Purifier_manual_US_A4-260630_1.pdf (read 2026-12-15): inlet and outlet (p. 5), controls (p. 6); https://levoit.com/products/levoit-eleva-300-smart-air-purifier (read 2026-12-15): size 23.8 x 23.8 x 38.3 cm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 161 cfm (LAP-C341S-WUSZ). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawings and the maker's photos: the inlet's height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its mesh leaves open."
 };
 
 /**
@@ -244,7 +244,7 @@ const levoitEleva500X: PurifierModel = {
 	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0.079, outer: 0.1225, open: 0.85 }],
 	look: 'levoit-eleva-500x',
 	source:
-		"Levoit Eleva 500X owner's manual, https://levoit.com/cdn/shop/files/6100000184_LAP-C511S-WUS_Air_Purifier_manual_US_A1-260717.pdf (read 2026-12-15): inlet and outlet (p. 5); https://levoit.com/products/eleva-500x-smart-air-purifier (read 2026-12-15): size 28.9 x 28.9 x 55 cm, smoke CADR 301 cfm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 301 cfm (LAP-C511S-WUS). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawings and the maker's photos: the inlet's height, the outlet ring's diameters and the share of it the mesh leaves open."
+		"Levoit Eleva 500X owner's manual, https://levoit.com/cdn/shop/files/6100000184_LAP-C511S-WUS_Air_Purifier_manual_US_A1-260717.pdf (read 2026-12-15): inlet and outlet (p. 5); https://levoit.com/products/eleva-500x-smart-air-purifier (read 2026-12-15): size 28.9 x 28.9 x 55 cm, smoke CADR 301 cfm; the ENERGY STAR room air cleaner dataset, https://data.energystar.gov/resource/gaa3-swy6.json (read 2026-12-15): smoke CADR 301 cfm (LAP-C511S-WUS). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawings and the maker's photos: the inlet's height, the outlet ring's diameters. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its mesh leaves open."
 };
 
 /**
@@ -259,10 +259,10 @@ const levoitVital100S: PurifierModel = {
 	cadr: fromTopSpeed(143 * CFM),
 	outline: { shape: 'box', corner: 0.03 },
 	inlets: [{ shape: 'panel', face: 'front', across: 0, width: 0.204, from: 0.04, to: 0.31 }],
-	outlets: [{ shape: 'slot', x: 0, z: 0.0205, width: 0.29, depth: 0.091, open: 0.5 }],
+	outlets: [{ shape: 'slot', x: 0, z: 0.0205, width: 0.29, depth: 0.091, open: 0.78 }],
 	look: 'levoit-vital-100s',
 	source:
-		"Levoit Vital 100S-P owner's manual, https://levoit.com/cdn/shop/files/LAP-V102S-AUSR_Vital_100S-P_Smart_Air_Purifier_User_Manual.pdf (read 2026-12-15): size 32.1 x 16.0 x 40.6 cm (p. 2), the cover and the top grille (pp. 1 and 5); https://levoit.com/products/vital-100s-p-smart-air-purifier (read 2026-12-15): CADR 143 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed), and the top view. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the photos and the drawings: the slot field's size and place, the grille's size and place, and the share of it the slats leave open."
+		"Levoit Vital 100S-P owner's manual, https://levoit.com/cdn/shop/files/LAP-V102S-AUSR_Vital_100S-P_Smart_Air_Purifier_User_Manual.pdf (read 2026-12-15): size 32.1 x 16.0 x 40.6 cm (p. 2), the cover and the top grille (pp. 1 and 5); https://levoit.com/products/vital-100s-p-smart-air-purifier (read 2026-12-15): CADR 143 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed), and the top view. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the photos and the drawings: the slot field's size and place, the grille's size and place. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its slats leave open."
 };
 
 /**
@@ -284,13 +284,13 @@ const levoitEverestAir: PurifierModel = {
 			z: 0.0275,
 			width: 0.4,
 			depth: 0.115,
-			open: 0.6,
+			open: 0.9,
 			direction: [0, 0.966, -0.259]
 		}
 	],
 	look: 'levoit-everestair',
 	source:
-		"Levoit EverestAir-P owner's manual, https://levoit.com/cdn/shop/files/EverestAir_-P_Smart_Air_Purifier_User_Manual.pdf (read 2026-12-15): size 48 x 21.6 x 58.9 cm and CADR 354 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed) (p. 2), the vents and the front cover (p. 5). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawings and the maker's photos: the hole field's size and place, the vents' size, place and tilt, and the share of the vents left open."
+		"Levoit EverestAir-P owner's manual, https://levoit.com/cdn/shop/files/EverestAir_-P_Smart_Air_Purifier_User_Manual.pdf (read 2026-12-15): size 48 x 21.6 x 58.9 cm and CADR 354 cfm at the highest speed, particle unstated, taken as smoke (unconfirmed) (p. 2), the vents and the front cover (p. 5). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from the drawings and the maker's photos: the hole field's size and place, the vents' size, place and tilt. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its vents leave open."
 };
 
 /**

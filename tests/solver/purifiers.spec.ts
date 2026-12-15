@@ -18,7 +18,7 @@ import { World, PARTICLE, type BackendFactory } from '../../src/lib/experiments/
 import { blankSetup, type DeviceState } from '../../src/lib/experiments/airflow/state';
 
 /**
- * The three purifiers in the catalog: one of each size, with the top-speed CADR as the maker or the certification listing prints it,
+ * The purifiers in the catalog: at least one of each size, with the top-speed CADR as the maker or the certification listing prints it,
  * the lower speeds derived from it by the stated assumption, a body and openings the solver and the scene agree on, smoke that clears
  * at the rate the CADR implies, and a Share link that keeps them.
  */
@@ -118,6 +118,30 @@ test.describe('the purifiers in the catalog', () => {
 			const area = model.outlets.reduce((sum, o) => sum + openingArea(model, o) * (o.open ?? 1), 0);
 			const speed = model.cadr.high / area;
 			expect(speed, `${model.id}: ${speed.toFixed(1)} m/s`).toBeLessThan(8);
+		}
+	});
+
+	test('its jets push with the momentum the flow carries, ρ·Q²/(A·open), whichever way it faces: a slanted jet as much as a straight one', () => {
+		// An open room, so no face of a jet is closed by a wall. The push a jet applies is what the CPU solver adds (cpu/forces.ts): its
+		// acceleration, dpMax·area over its cell weight, on each pushed face's weight, as a force.
+		const room: HomePlan = { ...plans[0], width: 3, depth: 3, rooms: [{ id: 'room', name: 'Room', rects: [{ x: 0, z: 0, w: 3, d: 3 }] }], walls: [], furniture: [], openings: [] };
+		const h = 0.1;
+		const raster = rasterizePlan(room, h, { furniture: false });
+		for (const model of PURIFIER_MODELS) {
+			const flow = purifierCadr(model, 1);
+			const open = model.outlets.reduce((sum, o) => sum + openingArea(model, o) * (o.open ?? 1), 0);
+			const momentum = (AIR.rho * flow * flow) / open;
+			for (const yaw of [0, 90, 135, 180, 270, 315]) {
+				const device: DeviceState = { id: 'p', model: model.id, x: 1.5, z: 1.5, y: 0, yaw, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+				const { fans } = deviceInputs({ devices: [device], models, raster, fluid: AIR, time: 0 });
+				const force = [0, 0, 0];
+				for (const jet of fans) {
+					const weights = jet.cellWeight.reduce((sum, w) => sum + w, 0);
+					for (let e = 0; e < jet.faceIndex.length; e++)
+						force[jet.faceAxis[e]] += ((jet.dpMax * jet.area) / weights) * jet.faceWeight[e];
+				}
+				expect(Math.hypot(...force) / momentum, `${model.id} at yaw ${yaw}`).toBeCloseTo(1, 2);
+			}
 		}
 	});
 

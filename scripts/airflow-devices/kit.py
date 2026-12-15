@@ -319,6 +319,7 @@ def export(root, path):
         export_image_quality=88,
         export_meshopt_compression_enable=True,
         export_yup=True,
+        export_extras=True,
     )
     return os.path.getsize(path), tris(objs)
 

@@ -164,7 +164,11 @@ function purifierInputs(
 		const normal = toWorld(outletDirection(model, outlet), device.yaw, null);
 		const faces = pushedFaces(grid, raster.geometry, list, weights, normal);
 		const covered = weights.reduce((sum, w) => sum + w, 0);
-		const pushed = faces.faceWeight.reduce((sum, w) => sum + w, 0);
+		// The push along the jet: each face's weight carries the normal's part on its axis, so the faces' sum along the normal is
+		// `covered` for a jet whose faces are all open, at any slant and yaw.
+		let pushed = 0;
+		for (let e = 0; e < faces.faceWeight.length; e++)
+			pushed += faces.faceWeight[e] * normal[faces.faceAxis[e]];
 		if (!(pushed > 0)) return;
 		// The push is spread over the faces it acts on: a face closed by a wall takes none, and the rest carry the whole momentum.
 		jets.push({

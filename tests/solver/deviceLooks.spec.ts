@@ -1,7 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, statSync } from 'node:fs';
 import { PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
-import { samples } from '../../src/lib/experiments/airflow/devices/openings';
+import { outletDirection, samples } from '../../src/lib/experiments/airflow/devices/openings';
+import { glbPart, hits } from './glbMesh';
 import type { Opening, PurifierModel } from '../../src/lib/experiments/airflow/devices/types';
 
 /**
@@ -130,3 +131,35 @@ for (const model of withLooks) {
 		}
 	});
 }
+
+test.describe('each Levoit outlet is open as much as the catalog says', () => {
+	for (const model of PURIFIER_MODELS.filter((m) => m.look))
+		test(`${model.name}: seen along its jet, its drawn grille leaves open the share the jet speed is worked from`, async () => {
+			// The jet's speed is the flow over the outlet's open area (`Outlet.open`), so the drawn slats, vanes or blades must leave that
+			// share open. A ray along the jet through each of the solver's points of the opening is open if it meets none of the grille's
+			// faces, the well's floor under them aside.
+			for (const [n, outlet] of model.outlets.entries()) {
+				const part = await glbPart(`${ROOT}/${model.look}.glb`, `purifier-outlet-${n}`);
+				const direction = outletDirection(model, outlet);
+				const floor = Math.min(...part.positions.map((p) => p[1])) + 0.0011;
+				const faces: number[][][] = [];
+				for (let t = 0; t < part.indices.length; t += 3) {
+					const tri = [0, 1, 2].map((k) => part.positions[part.indices[t + k]]);
+					if (Math.max(...tri.map((p) => p[1])) > floor) faces.push(tri);
+				}
+				const points = samples(model, outlet, 0.002);
+				let open = 0;
+				for (const { point } of points) {
+					const origin = point.map((v, a) => v + direction[a] * 0.03);
+					const back = direction.map((v) => -v);
+					if (!faces.some(([a, b, c]) => hits(origin, back, a, b, c, 0.06))) open++;
+				}
+				// A grille whose holes its texture cuts (the Eleva's honeycomb) is solid as geometry: the build measures its texture's open
+				// share and gives it to the part.
+				const drawn = part.alphaMode === 'MASK' ? (part.extras.open as number) : open / points.length;
+				expect(drawn, `${model.id} outlet ${n}: its open share is recorded`).toBeGreaterThan(0);
+				expect(Math.abs(drawn - (outlet.open ?? 1)), `${model.id} outlet ${n}: drawn ${drawn.toFixed(3)}, catalog ${outlet.open ?? 1}`).toBeLessThan(0.02);
+			}
+		});
+});
+

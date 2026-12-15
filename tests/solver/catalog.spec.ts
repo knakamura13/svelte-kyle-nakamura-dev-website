@@ -168,9 +168,10 @@ test.describe('the device catalog', () => {
 					let push = 0;
 					model.outlets.forEach((_, n) => {
 						const jet = inputs.fans[index! + n];
-						push +=
-							(jet.dpMax * jet.area * jet.faceWeight.reduce((a, b) => a + b, 0)) /
-							jet.cellWeight.reduce((a, b) => a + b, 0);
+						// The push along the jet: each face's weight carries the normal's part on its axis.
+						let along = 0;
+						for (let e = 0; e < jet.faceWeight.length; e++) along += jet.faceWeight[e] * jet.normal[jet.faceAxis[e]];
+						push += (jet.dpMax * jet.area * along) / jet.cellWeight.reduce((a, b) => a + b, 0);
 					});
 					expect(
 						push / (AIR.rho * model.cadr.high * speed),
