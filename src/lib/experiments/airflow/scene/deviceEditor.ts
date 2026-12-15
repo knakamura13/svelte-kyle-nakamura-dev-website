@@ -82,8 +82,11 @@ export class DeviceEditor {
 	private readonly ghostRing: Mesh<RingGeometry, MeshBasicMaterial>;
 	private ghostShape = '';
 
-	/** What is being dragged, and for a body the offset from the pointer's point to the device's centre, so it does not jump to the pointer. */
-	private drag: { grab: Grab; offset: { x: number; z: number } } | null = null;
+	/**
+	 * What is being dragged, and for a body the offset from the pointer's point to the device's centre, so it does not jump to the pointer,
+	 * and the point of the device that was pressed, from its centre, which the wall test carries along.
+	 */
+	private drag: { grab: Grab; offset: { x: number; z: number }; held: Point3 } | null = null;
 	/** The size the handles were last drawn at: the ring radius, m. */
 	private radius = MIN_RING;
 
@@ -195,7 +198,10 @@ export class DeviceEditor {
 		if (phase === 'start') {
 			this.host.select(grab.id);
 			const under = grab.part === 'body' ? pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces()) : null;
-			this.drag = { grab, offset: under ? { x: device.x - under.x, z: device.z - under.z } : { x: 0, z: 0 } };
+			this.aimRay(at);
+			const hit = this.raycaster.intersectObject(this.host.devices.group, true).find((h) => DeviceMeshes.deviceOf(h.object) === grab.id);
+			const held = hit ? { x: hit.point.x - device.x, y: hit.point.y, z: hit.point.z - device.z } : { x: 0, y: 0, z: 0 };
+			this.drag = { grab, offset: under ? { x: device.x - under.x, z: device.z - under.z } : { x: 0, z: 0 }, held };
 			return;
 		}
 		const drag = this.drag;
@@ -204,10 +210,12 @@ export class DeviceEditor {
 		const model = this.host.models.get(device.model);
 		if (grab.part === 'body') {
 			const under = pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces());
-			// Where the device would stand, not the floor under the pointer: a press high on a fan near a wall looks through the fan at
-			// floor behind the wall, though the fan itself stays in front of it. A device that would stand behind a standing wall stays put.
-			const to = under && { x: under.x + drag.offset.x, y: under.y, z: under.z + drag.offset.z };
-			if (to && !this.host.walled?.(to)) this.host.move(grab.id, to.x, to.z);
+			// The wall test asks about the point of the device that was pressed, carried to where the device would stand. It does not ask
+			// about the floor under the pointer, or under the device. A press high on a fan near a wall looks through the fan at floor behind
+			// the wall. A cut wall hides the floor just behind it, while the fan standing there shows above the wall. A device whose pressed
+			// point would be behind a standing wall stays put.
+			const to = under && { x: under.x + drag.offset.x, z: under.z + drag.offset.z };
+			if (to && !this.host.walled?.({ x: to.x + drag.held.x, y: drag.held.y, z: to.z + drag.held.z })) this.host.move(grab.id, to.x, to.z);
 		} else if (grab.part === 'turn' && model) {
 			// The ring lies at the head's height: where the pointer meets that plane is the way to face.
 			const head = headPosition(model, device);

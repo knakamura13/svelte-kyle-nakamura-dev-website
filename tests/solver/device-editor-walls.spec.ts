@@ -22,9 +22,9 @@ const models = new Map(DEVICE_MODELS.map((model) => [model.id, model]));
 const fan = DEVICE_MODELS.find((model) => model.kind === 'box-fan')!;
 const WALL_X = 7.8;
 
-function scene(x: number, yaw = 0) {
+function scene(x: number, yaw = 0, mode: 'up' | 'cutaway' = 'up') {
 	const home = new Home(plan, new Materials(1, null), null, { furniture: false });
-	home.update({ camera: { x: 6.2, z: 6 }, focus: { x: 7, z: 6 }, zoom: 0.1 }, 'up', 0, true);
+	home.update({ camera: { x: 6.2, z: 6 }, focus: { x: mode === 'up' ? 7 : 9.5, z: 6 }, zoom: 0.1 }, mode, 0, true);
 	for (const surface of home.pickables) surface.updateMatrixWorld(true);
 	const camera = new PerspectiveCamera(50, 1.6, 0.05, 400);
 	camera.position.set(6.2, 1.6, 6);
@@ -90,4 +90,24 @@ test('a fan near a wall, pressed high on its body, slides along the wall: the fl
 		expect(moves.at(-1)![1], `${x} ${yaw} ${high}: along the wall`).toBeGreaterThan(6.4);
 		for (const [mx] of moves) expect(mx).toBeLessThan(WALL_X);
 	}
+});
+
+test('in cutaway, a fan standing just past a cut wall slides along it, and a fan dragged over the cut wall follows the pointer', () => {
+	// The cut wall hides a band of floor behind it from this camera, while the fan standing in that band shows above the wall.
+	for (const high of [0.3, 0.5]) {
+		const { editor, device, moves, at, walled } = scene(8.15, 0, 'cutaway');
+		expect(walled({ x: 8.15, y: 0, z: 6 }), 'the floor under the fan is hidden').toBe(true);
+		const press = at(8.15, high, 6);
+		const grab = editor.grabAt(press, null)!;
+		expect(grab).toEqual({ part: 'body', id: 'fan' });
+		editor.dragTo(grab, press, 'start', device);
+		for (const dz of [0.1, 0.2, 0.3, 0.4, 0.5]) editor.dragTo(grab, at(8.15, high, 6 + dz), 'move', device);
+		expect(moves.length, `pressed at ${high} m, the fan follows`).toBe(5);
+	}
+	const { editor, device, moves, at } = scene(7, 0, 'cutaway');
+	const press = at(7, 0.5, 6);
+	const grab = editor.grabAt(press, null)!;
+	editor.dragTo(grab, press, 'start', device);
+	editor.dragTo(grab, at(8.4, 0, 6), 'move', device);
+	expect(moves.at(-1)?.[0], 'over the cut wall').toBeGreaterThan(WALL_X);
 });
