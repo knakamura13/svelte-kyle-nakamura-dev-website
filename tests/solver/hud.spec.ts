@@ -223,7 +223,7 @@ test.describe('menu models', () => {
 test.describe('the Build catalog', () => {
 	test('tabs split fans from purifiers, cards name what each is, and a carried device faces the middle', () => {
 		expect(DEVICE_MODELS.filter((m) => inTab(m, 'fans')).every((m) => m.kind !== 'air-purifier')).toBe(true);
-		expect(DEVICE_MODELS.filter((m) => inTab(m, 'purifiers')).length).toBe(3);
+		expect(DEVICE_MODELS.filter((m) => inTab(m, 'purifiers')).length).toBe(12);
 		expect(cardLines(DEVICE_MODELS.find((m) => m.id === 'air-king-9723')!)).toEqual({ title: '20″ box fan', maker: 'Air King 9723' });
 		expect(cardLines(DEVICE_MODELS.find((m) => m.id === 'levoit-core-300p')!)).toEqual({ title: 'Small air purifier', maker: 'Levoit Core 300-P' });
 		const plan = { width: 10, depth: 6 };
