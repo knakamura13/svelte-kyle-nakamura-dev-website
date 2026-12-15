@@ -7,6 +7,12 @@ export type GpuFailure =
 	| 'no-webgpu'
 	/** `requestAdapter()` returned null: WebGPU exists but this machine or browser offers no adapter. */
 	| 'no-adapter'
+	/**
+	 * The adapter is the browser's software fallback (`isFallbackAdapter`), which runs the solver slower than the CPU worker: SwiftShader
+	 * in Chrome on an M3 Max took 15.6 to 75 ms a step and ran the Studio and the house 1.5 to 6.2 times slower than the worker at the same
+	 * grid, comparing mean rates over two sets of runs at 0.3 and 0.2 m. Refused only when asked (`refuseSoftware`).
+	 */
+	| 'software'
 	/** `requestDevice()` failed. */
 	| 'device'
 	/** A kernel did not compile (from `getCompilationInfo()`), or its pipeline could not be built. */

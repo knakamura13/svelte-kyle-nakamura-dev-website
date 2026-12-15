@@ -111,6 +111,49 @@ test.describe('the choice of backend', () => {
 		expect(log.warnings).toHaveLength(1);
 	});
 
+	test('a software adapter is refused before its device opens, and the page runs on the worker, told once as a warning', async () => {
+		// The page's own way of opening the device (no `openGpu`), with a stand-in for the browser's WebGPU. SwiftShader in Chrome says
+		// `info.isFallbackAdapter`; the adapter's own `isFallbackAdapter` is older and is read too.
+		const asked: string[] = [];
+		const adapter = (info: object, own?: boolean) => ({
+			info,
+			isFallbackAdapter: own,
+			features: new Set<string>(),
+			requestDevice: async () => {
+				asked.push('device');
+				throw new Error('no device in Node');
+			}
+		});
+		const run = async (gpuAdapter: ReturnType<typeof adapter>) => {
+			asked.length = 0;
+			Object.defineProperty(globalThis.navigator, 'gpu', { value: { requestAdapter: async () => gpuAdapter }, configurable: true });
+			try {
+				const choice = chooseBackend({ spawn: () => inMemoryWorker().port });
+				const log = await said(async () => {
+					expect(await choice.cellSize(studio)).toBe(FIRST_ON_WORKER.studio);
+					const backend = await choice.make(makeConfig(), initial);
+					expect(backend.kind).toBe('cpu');
+					backend.dispose();
+				});
+				choice.dispose();
+				return log;
+			} finally {
+				delete (globalThis.navigator as { gpu?: unknown }).gpu;
+			}
+		};
+		for (const software of [adapter({ vendor: 'google', architecture: 'swiftshader', isFallbackAdapter: true }), adapter({}, true)]) {
+			const log = await run(software);
+			expect(asked, 'no device is opened on it').toEqual([]);
+			expect(log.errors).toEqual([]);
+			expect(log.warnings).toHaveLength(1);
+			expect(log.warnings[0]).toContain('software');
+		}
+		// A hardware adapter is not refused: its device is asked for (and here fails, which is a fault).
+		const log = await run(adapter({ vendor: 'apple', architecture: 'metal-3', isFallbackAdapter: false }));
+		expect(asked).toEqual(['device']);
+		expect(log.errors).toHaveLength(1);
+	});
+
 	test('a graphics device that fails some other way is a fault, logged as one, and the simulation still runs on the worker', async () => {
 		const choice = chooseBackend({ openGpu: async () => Promise.reject(new GpuSolverError('shader', 'A solver kernel did not compile.')), spawn: () => inMemoryWorker().port });
 		const log = await said(async () => {

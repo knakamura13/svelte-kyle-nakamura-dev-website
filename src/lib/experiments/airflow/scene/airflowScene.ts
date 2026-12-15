@@ -193,8 +193,11 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 				const box = host.rect();
 				return { width: box.width, height: box.height };
 			},
-			// A double click flies to the floor of the Home under the pointer.
-			floorAt: (ndc) => pointOnPlane(camera, ndc, 0, house.plan),
+			// A double click flies to the floor of the Home under the pointer, not to the floor behind a wall that stands.
+			floorAt: (ndc) => {
+				const point = pointOnPlane(camera, ndc, 0, house.plan);
+				return point && !selection.walled(point) ? point : null;
+			},
 			// On a phone the Home is framed in the screen the HUD leaves it.
 			frame: () => params.bridge.frame ?? null,
 			// A context menu hangs beside its thing in the world, so the camera holds still under it.
@@ -217,6 +220,7 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		height: () => host.rect().height,
 		surfaces: () => house.home.pickables,
 		footprint: () => house.plan,
+		walled: (point) => selection.walled(point),
 		select: (id) => params.selectDevice(id),
 		move: (id, x, z) => void params.moveDevice(id, x, z),
 		turn: (id, yaw) => params.turnDevice(id, yaw),
