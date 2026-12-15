@@ -591,8 +591,16 @@ export class Selection {
 		return { x: box.left + ((v.x + 1) / 2) * box.width, y: box.top + ((1 - v.y) / 2) * box.height };
 	}
 
-	/** The screen point a thing's menu hangs from, or null when it is gone or behind the camera. */
+	/** Whether a thing is a door in a wall the cutaway hid: nothing of it is drawn, so it has no outline and no menu. */
+	private hidden(target: Target): boolean {
+		if (target.kind !== 'opening') return false;
+		const cut = this.host.walls?.().cut(target.id) ?? null;
+		return cut !== null && cut < HIDDEN_CUT;
+	}
+
+	/** The screen point a thing's menu hangs from, or null when it is gone, hidden or behind the camera. */
 	anchor(target: Target): { x: number; y: number } | null {
+		if (this.hidden(target)) return null;
 		const at = anchorOf(target, this.scene());
 		return at ? this.project(at) : null;
 	}
@@ -620,9 +628,12 @@ export class Selection {
 		this.resolution.set(Math.max(1, box.width), Math.max(1, box.height));
 		this.drawSills();
 		const { selection, hovered, drag } = this.host.params;
-		this.draw(this.chosen, 'chosen', selection);
+		// A chosen door whose wall the cutaway hid is let go, which closes its menu: no outline or menu floats over the bare floor.
+		if (selection && this.hidden(selection)) this.host.params.select(null);
+		const chosen = selection && !this.hidden(selection) ? selection : null;
+		this.draw(this.chosen, 'chosen', chosen);
 		const under = hovered && !(selection && hovered.kind === selection.kind && hovered.id === selection.id) ? hovered : null;
-		this.draw(this.under, 'under', drag ? null : under);
+		this.draw(this.under, 'under', drag || (under && this.hidden(under)) ? null : under);
 		this.ghost.set(drag, this.resolution);
 		// The chosen outline breathes a little, unless the visitor prefers less motion.
 		const material = this.chosen.material as LineMaterial;

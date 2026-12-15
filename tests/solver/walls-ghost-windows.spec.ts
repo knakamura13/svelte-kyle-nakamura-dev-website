@@ -5,7 +5,9 @@ import { farDistance, homeView, pose } from '../../src/lib/experiments/airflow/s
 import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
 import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
 import type { WallMode } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
-import { openingBox, pickTarget, type PickScene, type Vec3 } from '../../src/lib/experiments/airflow/scene/selection';
+import { PerspectiveCamera } from 'three';
+import { Selection, openingBox, pickTarget, type PickScene, type Vec3 } from '../../src/lib/experiments/airflow/scene/selection';
+import type { Target } from '../../src/lib/experiments/airflow/state';
 
 /**
  * In the cutaway, every wall the camera's view cuts drops out of sight, outside or inside, and its windows stand whole in see-through
@@ -116,4 +118,30 @@ test('the shadow map is redrawn on every frame a wall’s pieces appear or disap
 			if (home.takeShadowChange()) drawn = now;
 			expect(drawn, `${mode}, frame ${frame}: the shadow map holds what is drawn`).toBe(now);
 		}
+});
+
+test('a door chosen when its wall is hidden is let go, so no outline or menu floats over the bare floor', () => {
+	const { plan, home, look } = ownView('two-bedroom');
+	const walls = home.walls;
+	const door = plan.openings.find((o) => (o.kind === 'door' || o.kind === 'sliding-door') && walls.openingCut(o.id) === 0)!;
+	const camera = new PerspectiveCamera(45, 1440 / 900, 0.1, 200);
+	camera.position.set(look.camera.x, 9, look.camera.z);
+	camera.lookAt(look.focus.x, 0, look.focus.z);
+	camera.updateMatrixWorld();
+	const chosen: (Target | null)[] = [];
+	const params = { tool: 'select', selection: { kind: 'opening', id: door.id } as Target | null, hovered: { kind: 'opening', id: door.id } as Target | null, select: (target: Target | null) => chosen.push(target), hover() {}, setup: { devices: [], furniture: false }, probes: [], drag: null };
+	const selection = new Selection({
+		camera,
+		rect: () => ({ left: 0, top: 0, width: 1440, height: 900 }) as DOMRect,
+		plan: () => plan,
+		models: new Map(),
+		params: params as never,
+		walls: () => ({ boxes: walls.standingBoxes(), cut: (id) => walls.openingCut(id) })
+	});
+	selection.update(0, true);
+	expect(chosen, 'the door is let go').toEqual([null]);
+	const lines = selection as unknown as { chosen: { visible: boolean }; under: { visible: boolean } };
+	expect(lines.chosen.visible, 'no outline for the chosen door').toBe(false);
+	expect(lines.under.visible, 'no outline for the hovered door').toBe(false);
+	expect(selection.anchor({ kind: 'opening', id: door.id }), 'no point for its menu').toBeNull();
 });
