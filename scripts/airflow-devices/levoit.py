@@ -289,4 +289,44 @@ def vital200s():
     return root
 
 
-MODELS = {"levoit-core-300p": core300, "levoit-vital-200s": vital200s}
+# The other eight, from their owner's manuals' drawings and the maker's photos (the research notes in
+# docs/research/airflow/levoit-models.md give each figure's page). Sizes in metres; holes are (diameter, pitch round the
+# body, pitch up it); rings are (inner radius, outer radius, well depth); logos are (height, width).
+from families import drum, slab  # noqa: E402
+
+CORE_MINI = dict(id="levoit-core-mini", R=0.082, H=0.264, body=0xF3F3F1, step=0.115, band=(0.02, 0.105), holes=(0.004, 0.007, 0.006),
+                 fade=0.015, ring=(0.0325, 0.0725, 0.008), grille=("vanes", 48, 40, 0x2B2C2E), rim=0xB7B9BB, logo=(0.17, 0.03))
+CORE_300S = dict(id="levoit-core-300s", R=0.11, H=0.36, body=0xF1F1EF, step=0.16, band=(0.02, 0.145), holes=(0.005, 0.008, 0.007),
+                 ring=(0.055, 0.1, 0.010), grille=("vanes", 64, 40, 0xC9CBCC), logo=(0.255, 0.04), cord_angle=40)
+CORE_400S = dict(id="levoit-core-400s", R=0.137, H=0.52, body=0xF2F2F0, step=0.22, band=(0.05, 0.205), holes=(0.006, 0.0095, 0.0085),
+                 base_ring=(0.045, 0x6B6D70), ring=(0.06, 0.125, 0.012), grille=("vanes", 72, 40, 0x1D1E20), top_fillet=0.012,
+                 logo=(0.38, 0.045), grips=[(90, 0.43, 0.06, 0.035), (270, 0.43, 0.06, 0.035)])
+CORE_600S = dict(id="levoit-core-600s", R=0.1565, corner=0.045, H=0.6, body=0xE8E9EA, shell=0xF2F2F2, step=0.3, band=(0.05, 0.27),
+                 holes=(0.006, 0.009, 0.009), field_width=0.22, ring=(0.06, 0.13, 0.012), grille=("vanes", 90, 0, 0xD9DADC),
+                 vane_thick=0.0016, rim=0xCFD1D3, rim_rough=0.3, rim_metal=0.5, top_fillet=0.012, logo=(0.42, 0.045),
+                 grips=[(90, 0.53, 0.09, 0.04), (270, 0.53, 0.09, 0.04)])
+ELEVA_300X = dict(id="levoit-eleva-300x", R=0.119, H=0.383, body=0xF5F5F3, shell=0xF1F1EF, shell_inset=0.0065, step=0.27, seam_h=0.013,
+                  seam_inset=0.005, seam_colour=0xC8CACC, housing_round=0.02, band=(0.015, 0.27), holes=(0.004, 0.008, 0.008), fade=0,
+                  ring=(0.065, 0.101, 0.02), grille=("honeycomb", 0x111214), top_fillet=0.012, logo=(0.32, 0.035))
+ELEVA_500X = dict(id="levoit-eleva-500x", R=0.1445, H=0.55, body=0xF5F5F3, shell=0xF1F1EF, shell_inset=0.0085, step=0.375, seam_h=0.015,
+                  seam_inset=0.006, seam_colour=0xC8CACC, housing_round=0.024, band=(0.015, 0.375), holes=(0.0045, 0.009, 0.009), fade=0,
+                  ring=(0.079, 0.1225, 0.02), grille=("honeycomb", 0x111214), top_fillet=0.014, logo=(0.47, 0.04))
+VITAL_100S = dict(id="levoit-vital-100s", W=0.321, D=0.16, H=0.406, corner=0.03, fillet=0.01, louvre=(-0.145, 0.145, -0.025, 0.066, 0.011),
+                  slats=("slats", 12), field=(0.2044, 0.04, 0.31), pattern=("slots", 0.0073, 0.0135, 0.003, 0.009), logo=(0.065, 0.345, 0.04),
+                  jack_x=0.1)
+EVERESTAIR = dict(id="levoit-everestair", W=0.48, D=0.216, H=0.589, corner=0.04, fillet=0.015, louvre=(-0.2, 0.2, -0.03, 0.085, 0.014),
+                  slats=("blades", 5), tilt=15, louvre_colour=0x141517, field=(0.39, 0.05, 0.531), pattern=("holes", 0.0075, 0.0065, 0.004),
+                  plinth=0.025, wheels=True, corner_trim=False, side_walls=0xC9CACC, logo=(0.15, 0.553, 0.04), jack_x=0.15)
+
+MODELS = {
+    "levoit-core-300p": core300,
+    "levoit-vital-200s": vital200s,
+    "levoit-core-mini": lambda: drum(CORE_MINI),
+    "levoit-core-300s": lambda: drum(CORE_300S),
+    "levoit-core-400s": lambda: drum(CORE_400S),
+    "levoit-core-600s": lambda: drum(CORE_600S),
+    "levoit-eleva-300x": lambda: drum(ELEVA_300X),
+    "levoit-eleva-500x": lambda: drum(ELEVA_500X),
+    "levoit-vital-100s": lambda: slab(VITAL_100S),
+    "levoit-everestair": lambda: slab(EVERESTAIR),
+}

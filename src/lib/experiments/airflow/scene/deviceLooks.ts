@@ -3,7 +3,7 @@ import type { DeviceModel } from '../devices/types';
 
 /**
  * The 3D models drawn for devices that have one (`PurifierModel.look`): GLB files under `static/airflow/models/devices/`, built from
- * `art/airflow/devices/` (their README says how). A model is fetched the first time a device of it is drawn or the catalog shows it,
+ * `scripts/airflow-devices/` (their README says how). A model is fetched the first time a device of it is drawn or the catalog shows it,
  * never before, so a page that places no such device downloads none. Each file is fetched once and kept; the meshes it holds are shared
  * by every device drawn with it (`scene/deviceMeshes.ts` clones the tree, not the geometry), so nothing here is ever disposed.
  *
@@ -27,7 +27,10 @@ export function loadDeviceLook(name: string): Promise<Object3D | null> {
 	if (known) return known;
 	const promise = (async () => {
 		try {
-			const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+			const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([
+				import('three/addons/loaders/GLTFLoader.js'),
+				import('three/addons/libs/meshopt_decoder.module.js')
+			]);
 			const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
 			const gltf = await loader.loadAsync(`${ROOT}/${name}.glb`);
 			loaded.set(name, gltf.scene);
@@ -43,5 +46,9 @@ export function loadDeviceLook(name: string): Promise<Object3D | null> {
 
 /** Fetches the models of all of `models` that have one. */
 export async function loadDeviceLooks(models: readonly DeviceModel[]): Promise<void> {
-	await Promise.all(models.map((model) => (model.kind === 'air-purifier' && model.look ? loadDeviceLook(model.look) : null)));
+	await Promise.all(
+		models.map((model) =>
+			model.kind === 'air-purifier' && model.look ? loadDeviceLook(model.look) : null
+		)
+	);
 }

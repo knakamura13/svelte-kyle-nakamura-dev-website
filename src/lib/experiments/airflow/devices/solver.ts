@@ -65,13 +65,25 @@ export function deviceInputs(args: { devices: DeviceState[]; models: ReadonlyMap
 		const model = models.get(device.model);
 		if (!model || device.power <= 0.005) continue;
 		if (model.kind === 'air-purifier') {
-			const purifier = purifierInputs(grid, raster, device, model, purifierCadr(model, device.power), fluid.rho);
+			const purifier = purifierInputs(
+				grid,
+				raster,
+				device,
+				model,
+				purifierCadr(model, device.power),
+				fluid.rho
+			);
 			if (!purifier) continue;
 			sinks.push(purifier.sink);
 			fanIndex.set(device.id, fans.length);
 			fans.push(...purifier.jets);
 		} else if (model.kind === 'window-fan') {
-			const input = windowFanInput(raster, device, model.shutoff ?? 25, fanFlow(model, device.power));
+			const input = windowFanInput(
+				raster,
+				device,
+				model.shutoff ?? 25,
+				fanFlow(model, device.power)
+			);
 			if (input) windowFans.push(input);
 		} else {
 			const area = (Math.PI * model.diameter ** 2) / 4;
@@ -104,7 +116,14 @@ const SAMPLE_OUT = 0.001;
  * with: its flow times its speed, ρ·Q·U, a steady pressure rise of ρ·U² over its open area, which does not follow a fan curve, because the pressure solve sets the flow. That is what keeps the
  * flow and the jets the same on every grid. Null for a purifier none of whose outlets has air in front of it.
  */
-function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: PurifierModel, cadr: number, rho: number): { sink: Sink; jets: FanDisk[] } | null {
+function purifierInputs(
+	grid: Grid,
+	raster: Raster,
+	device: DeviceState,
+	model: PurifierModel,
+	cadr: number,
+	rho: number
+): { sink: Sink; jets: FanDisk[] } | null {
 	const { nx, ny, nz, sx, sxy, h } = grid;
 	const fluid = raster.geometry.fluid;
 	const at: [number, number, number] = [device.x, device.y, device.z];
@@ -113,7 +132,9 @@ function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: 
 		const area = new Map<number, number>();
 		for (const opening of openings)
 			for (const sample of samples(model, opening, SAMPLE_SPACING)) {
-				const local: [number, number, number] = [0, 1, 2].map((a) => sample.point[a] + SAMPLE_OUT * sample.out[a]) as [number, number, number];
+				const local: [number, number, number] = [0, 1, 2].map(
+					(a) => sample.point[a] + SAMPLE_OUT * sample.out[a]
+				) as [number, number, number];
 				const [x, y, z] = toWorld(local, device.yaw, at);
 				const [i, j, k] = [Math.floor(x / h), Math.floor(y / h), Math.floor(z / h)];
 				if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue;
@@ -124,8 +145,13 @@ function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: 
 		return area;
 	};
 
-	const outletAreas = model.outlets.map((outlet) => samples(model, outlet, SAMPLE_SPACING).reduce((sum, s) => sum + s.area, 0));
-	const total = model.outlets.reduce((sum, outlet, n) => sum + outletAreas[n] * (outlet.open ?? 1), 0);
+	const outletAreas = model.outlets.map((outlet) =>
+		samples(model, outlet, SAMPLE_SPACING).reduce((sum, s) => sum + s.area, 0)
+	);
+	const total = model.outlets.reduce(
+		(sum, outlet, n) => sum + outletAreas[n] * (outlet.open ?? 1),
+		0
+	);
 	const speed = cadr / total;
 	const jets: FanDisk[] = [];
 	const outletArea = new Map<number, number>();
@@ -141,7 +167,15 @@ function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: 
 		const pushed = faces.faceWeight.reduce((sum, w) => sum + w, 0);
 		if (!(pushed > 0)) return;
 		// The push is spread over the faces it acts on: a face closed by a wall takes none, and the rest carry the whole momentum.
-		jets.push({ cells: Uint32Array.from(list), cellWeight: Float32Array.from(weights), ...faces, normal, area: outletAreas[n], qMax: 0, dpMax: (rho * speed * speed * (outlet.open ?? 1) * covered) / pushed });
+		jets.push({
+			cells: Uint32Array.from(list),
+			cellWeight: Float32Array.from(weights),
+			...faces,
+			normal,
+			area: outletAreas[n],
+			qMax: 0,
+			dpMax: (rho * speed * speed * (outlet.open ?? 1) * covered) / pushed
+		});
 	});
 	if (!jets.length) return null;
 
@@ -150,7 +184,11 @@ function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: 
 	// An inlet that falls wholly in its outlets' cells, on a coarse grid, still draws: from the fluid cell nearest its middle that is not an outlet's.
 	if (!intake.size) {
 		const points = model.inlets.flatMap((inlet) => samples(model, inlet, SAMPLE_SPACING));
-		const middle = [0, 1, 2].map((a) => points.reduce((sum, p) => sum + p.point[a] * p.area, 0) / points.reduce((sum, p) => sum + p.area, 0)) as [number, number, number];
+		const middle = [0, 1, 2].map(
+			(a) =>
+				points.reduce((sum, p) => sum + p.point[a] * p.area, 0) /
+				points.reduce((sum, p) => sum + p.area, 0)
+		) as [number, number, number];
 		const [x, y, z] = toWorld(middle, device.yaw, at);
 		let best = -1;
 		let distance = Infinity;

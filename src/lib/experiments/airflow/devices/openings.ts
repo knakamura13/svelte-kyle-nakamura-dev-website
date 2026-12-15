@@ -56,7 +56,11 @@ export function samples(model: PurifierModel, opening: Opening, spacing: number)
 				const area = (Math.PI * (r1 * r1 - r0 * r0)) / around;
 				for (let b = 0; b < around; b++) {
 					const t = (2 * Math.PI * (b + 0.5)) / around;
-					out.push({ point: [opening.x + r * Math.sin(t), top, opening.z - r * Math.cos(t)], out: [0, 1, 0], area });
+					out.push({
+						point: [opening.x + r * Math.sin(t), top, opening.z - r * Math.cos(t)],
+						out: [0, 1, 0],
+						area
+					});
 				}
 			}
 			return out;
@@ -66,7 +70,15 @@ export function samples(model: PurifierModel, opening: Opening, spacing: number)
 			const area = (opening.width * opening.depth) / (nu * nv);
 			for (let a = 0; a < nu; a++)
 				for (let b = 0; b < nv; b++)
-					out.push({ point: [opening.x + opening.width * ((a + 0.5) / nu - 0.5), top, opening.z + opening.depth * ((b + 0.5) / nv - 0.5)], out: [0, 1, 0], area });
+					out.push({
+						point: [
+							opening.x + opening.width * ((a + 0.5) / nu - 0.5),
+							top,
+							opening.z + opening.depth * ((b + 0.5) / nv - 0.5)
+						],
+						out: [0, 1, 0],
+						area
+					});
 			return out;
 		}
 		case 'panel': {
@@ -82,7 +94,15 @@ export function samples(model: PurifierModel, opening: Opening, spacing: number)
 				for (let b = 0; b < nv; b++) {
 					const u = from + ((to - from) * (a + 0.5)) / nu;
 					const y = opening.from + ((opening.to - opening.from) * (b + 0.5)) / nv;
-					out.push({ point: [face.out[0] * distance + face.across[0] * u, y, face.out[1] * distance + face.across[1] * u], out: [face.out[0], 0, face.out[1]], area });
+					out.push({
+						point: [
+							face.out[0] * distance + face.across[0] * u,
+							y,
+							face.out[1] * distance + face.across[1] * u
+						],
+						out: [face.out[0], 0, face.out[1]],
+						area
+					});
 				}
 			return out;
 		}
@@ -90,7 +110,12 @@ export function samples(model: PurifierModel, opening: Opening, spacing: number)
 			const rows = steps(opening.to - opening.from);
 			const height = (opening.to - opening.from) / rows;
 			for (const [x, z, nx, nz, length] of outline(model, opening, spacing))
-				for (let b = 0; b < rows; b++) out.push({ point: [x, opening.from + height * (b + 0.5), z], out: [nx, 0, nz], area: length * height });
+				for (let b = 0; b < rows; b++)
+					out.push({
+						point: [x, opening.from + height * (b + 0.5), z],
+						out: [nx, 0, nz],
+						area: length * height
+					});
 			return out;
 		}
 	}
@@ -100,7 +125,11 @@ export function samples(model: PurifierModel, opening: Opening, spacing: number)
  * Points round the plan's outline under a band, with the way out and the length of outline each stands for: on a cylinder over the
  * band's arc, on a box along the flats and half of each corner of the faces it covers.
  */
-function outline(model: PurifierModel, band: Extract<Opening, { shape: 'band' }>, spacing: number): [number, number, number, number, number][] {
+function outline(
+	model: PurifierModel,
+	band: Extract<Opening, { shape: 'band' }>,
+	spacing: number
+): [number, number, number, number, number][] {
 	const { hw, hd, corner } = plan(model);
 	const out: [number, number, number, number, number][] = [];
 	if (model.outline.shape === 'cylinder') {
@@ -123,7 +152,13 @@ function outline(model: PurifierModel, band: Extract<Opening, { shape: 'band' }>
 		const n = Math.max(1, Math.ceil((2 * flat) / spacing));
 		for (let k = 0; k < n; k++) {
 			const u = -flat + (2 * flat * (k + 0.5)) / n;
-			out.push([o[0] * distance + across[0] * u, o[1] * distance + across[1] * u, o[0], o[1], (2 * flat) / n]);
+			out.push([
+				o[0] * distance + across[0] * u,
+				o[1] * distance + across[1] * u,
+				o[0],
+				o[1],
+				(2 * flat) / n
+			]);
 		}
 	}
 	if (corner <= 0) return out;
@@ -134,9 +169,16 @@ function outline(model: PurifierModel, band: Extract<Opening, { shape: 'band' }>
 			for (let k = 0; k < n; k++) {
 				const t = ((Math.PI / 2) * (k + 0.5)) / n;
 				const [dx, dz] = [sx * Math.cos(t), sz * Math.sin(t)];
-				const face: BodyFace = Math.abs(dx) > Math.abs(dz) ? (sx > 0 ? 'right' : 'left') : sz > 0 ? 'back' : 'front';
+				const face: BodyFace =
+					Math.abs(dx) > Math.abs(dz) ? (sx > 0 ? 'right' : 'left') : sz > 0 ? 'back' : 'front';
 				if (!faces.has(face)) continue;
-				out.push([sx * (hw - corner) + corner * dx, sz * (hd - corner) + corner * dz, dx, dz, (corner * Math.PI) / 2 / n]);
+				out.push([
+					sx * (hw - corner) + corner * dx,
+					sz * (hd - corner) + corner * dz,
+					dx,
+					dz,
+					(corner * Math.PI) / 2 / n
+				]);
 			}
 	return out;
 }
@@ -148,7 +190,8 @@ export function outletDirection(model: PurifierModel, outlet: Outlet): [number, 
 		const length = Math.hypot(x, y, z);
 		return [x / length, y / length, z / length];
 	}
-	if (outlet.shape === 'band') throw new Error(`${model.id}: an outlet round the side needs a direction`);
+	if (outlet.shape === 'band')
+		throw new Error(`${model.id}: an outlet round the side needs a direction`);
 	if (outlet.shape === 'panel') {
 		const [x, z] = FACES[outlet.face].out;
 		return [x, 0, z];
@@ -157,7 +200,11 @@ export function outletDirection(model: PurifierModel, outlet: Outlet): [number, 
 }
 
 /** A point or a direction in the body's frame, turned by `yaw` (degrees clockwise from north seen from above, as the device's) and, for a point, moved to `at`. */
-export function toWorld(local: [number, number, number], yaw: number, at: [number, number, number] | null): [number, number, number] {
+export function toWorld(
+	local: [number, number, number],
+	yaw: number,
+	at: [number, number, number] | null
+): [number, number, number] {
 	const t = yaw * DEGREES;
 	const [c, s] = [Math.cos(t), Math.sin(t)];
 	const x = local[0] * c - local[2] * s;

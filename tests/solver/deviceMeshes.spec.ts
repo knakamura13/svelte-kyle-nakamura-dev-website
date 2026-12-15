@@ -4,7 +4,12 @@ import { DEVICE_MODELS, FAN_MODELS, PURIFIER_MODELS } from '../../src/lib/experi
 import { aimVector, headPosition, oscillatedYaw } from '../../src/lib/experiments/airflow/devices/model';
 import { newDevice } from '../../src/lib/experiments/airflow/devices/placement';
 import { deviceInputs } from '../../src/lib/experiments/airflow/devices/solver';
-import { openingArea, outletDirection, samples, toWorld } from '../../src/lib/experiments/airflow/devices/openings';
+import {
+	openingArea,
+	outletDirection,
+	samples,
+	toWorld
+} from '../../src/lib/experiments/airflow/devices/openings';
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
 import { planById } from '../../src/lib/experiments/airflow/homes/plans';
 import { rasterizePlan } from '../../src/lib/experiments/airflow/homes/rasterize';
@@ -86,7 +91,8 @@ test.describe('a purifier stand-in', () => {
 	const centreOf = (cell: number) => new Vector3(((cell % sx) + 0.5) * h, (Math.floor((cell % sxy) / sx) + 0.5) * h, (Math.floor(cell / sxy) + 0.5) * h);
 
 	/** Whether a point lies in a cell, with a hair of slack for a point on its boundary. */
-	const inCell = (cell: number, p: readonly number[]) => [0, 1, 2].every((a) => Math.abs(p[a] - centreOf(cell).getComponent(a)) <= h / 2 + 2e-3);
+	const inCell = (cell: number, p: readonly number[]) =>
+		[0, 1, 2].every((a) => Math.abs(p[a] - centreOf(cell).getComponent(a)) <= h / 2 + 2e-3);
 
 	for (const model of PURIFIER_MODELS) {
 		test(`${model.name} draws its intake and outlets where the solver draws and blows, at every yaw`, () => {
@@ -96,27 +102,56 @@ test.describe('a purifier stand-in', () => {
 				meshes.update([device], 0);
 				const item = meshes.group.children.find((c) => c.userData.deviceId === device.id)!;
 				item.updateMatrixWorld(true);
-				const { sinks, fans, fanIndex } = deviceInputs({ devices: [device], models, raster, fluid: AIR, time: 0 });
+				const { sinks, fans, fanIndex } = deviceInputs({
+					devices: [device],
+					models,
+					raster,
+					fluid: AIR,
+					time: 0
+				});
 				const at: [number, number, number] = [device.x, device.y, device.z];
-				const world = (opening: Parameters<typeof samples>[1]) => samples(model, opening, 0.005).map((s) => toWorld(s.point, device.yaw, at));
+				const world = (opening: Parameters<typeof samples>[1]) =>
+					samples(model, opening, 0.005).map((s) => toWorld(s.point, device.yaw, at));
 
 				// Each opening is drawn: its grille's box holds every point of the opening, to within the grille's few millimetres.
-				const parts = (name: string) => item.children[0].children.filter((c) => c.name === name) as Mesh[];
-				for (const [name, openings] of [['purifier-inlet', model.inlets], ['purifier-outlet', model.outlets]] as const) {
+				const parts = (name: string) =>
+					item.children[0].children.filter((c) => c.name === name) as Mesh[];
+				for (const [name, openings] of [
+					['purifier-inlet', model.inlets],
+					['purifier-outlet', model.outlets]
+				] as const) {
 					expect(parts(name), name).toHaveLength(openings.length);
 					for (const part of parts(name)) {
 						const box = new Box3().setFromObject(part).expandByScalar(0.006);
-						for (const p of world(openings[part.userData.opening])) expect(box.containsPoint(new Vector3(...p)), `${name} ${part.userData.opening} drawn over ${p.map((v) => v.toFixed(3))} at yaw ${yaw}`).toBe(true);
+						for (const p of world(openings[part.userData.opening]))
+							expect(
+								box.containsPoint(new Vector3(...p)),
+								`${name} ${part.userData.opening} drawn over ${p.map((v) => v.toFixed(3))} at yaw ${yaw}`
+							).toBe(true);
 					}
 				}
 
 				// The solver draws air in over the cells the inlets pass through and nowhere else, and blows it out of the outlets' cells.
 				const inlets = model.inlets.flatMap(world);
 				const outlets = model.outlets.flatMap(world);
-				expect(sinks[0].cells.length, 'more than the one cell an inlet in its outlet’s cells falls back to').toBeGreaterThan(1);
-				for (const cell of sinks[0].cells) expect(inlets.some((p) => inCell(cell, p)), `intake cell ${cell} on an inlet at yaw ${yaw}`).toBe(true);
-				for (const cell of sinks[0].outlet.cells) expect(outlets.some((p) => inCell(cell, p)), `outlet cell ${cell} on an outlet at yaw ${yaw}`).toBe(true);
-				expect([...sinks[0].cells].some((cell) => sinks[0].outlet.cells.includes(cell)), 'no cell both draws and blows').toBe(false);
+				expect(
+					sinks[0].cells.length,
+					'more than the one cell an inlet in its outlet’s cells falls back to'
+				).toBeGreaterThan(1);
+				for (const cell of sinks[0].cells)
+					expect(
+						inlets.some((p) => inCell(cell, p)),
+						`intake cell ${cell} on an inlet at yaw ${yaw}`
+					).toBe(true);
+				for (const cell of sinks[0].outlet.cells)
+					expect(
+						outlets.some((p) => inCell(cell, p)),
+						`outlet cell ${cell} on an outlet at yaw ${yaw}`
+					).toBe(true);
+				expect(
+					[...sinks[0].cells].some((cell) => sinks[0].outlet.cells.includes(cell)),
+					'no cell both draws and blows'
+				).toBe(false);
 				expect(sinks[0].outlet.share.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
 
 				// Each outlet's jet blows the way the outlet faces, turned with the body, as wide as the opening, centred on it.
@@ -124,10 +159,16 @@ test.describe('a purifier stand-in', () => {
 				model.outlets.forEach((outlet, n) => {
 					const jet = fans[first + n];
 					const want = toWorld(outletDirection(model, outlet), device.yaw, null);
-					for (let a = 0; a < 3; a++) expect(jet.normal[a], `outlet ${n}'s direction at yaw ${yaw}`).toBeCloseTo(want[a], 6);
-					expect(jet.area / openingArea(model, outlet), `outlet ${n} as wide as the opening`).toBeCloseTo(1, 2);
+					for (let a = 0; a < 3; a++)
+						expect(jet.normal[a], `outlet ${n}'s direction at yaw ${yaw}`).toBeCloseTo(want[a], 6);
+					expect(
+						jet.area / openingArea(model, outlet),
+						`outlet ${n} as wide as the opening`
+					).toBeCloseTo(1, 2);
 					const points = world(outlet);
-					const middle = [0, 1, 2].map((a) => points.reduce((sum, p) => sum + p[a], 0) / points.length);
+					const middle = [0, 1, 2].map(
+						(a) => points.reduce((sum, p) => sum + p[a], 0) / points.length
+					);
 					const centroid = new Vector3();
 					let weight = 0;
 					jet.cells.forEach((cell, c) => {
@@ -135,7 +176,11 @@ test.describe('a purifier stand-in', () => {
 						weight += jet.cellWeight[c];
 					});
 					centroid.divideScalar(weight);
-					for (let a = 0; a < 3; a++) expect(Math.abs(centroid.getComponent(a) - middle[a]), `outlet ${n} centred on axis ${a} at yaw ${yaw}`).toBeLessThanOrEqual(h / 2 + 1e-6);
+					for (let a = 0; a < 3; a++)
+						expect(
+							Math.abs(centroid.getComponent(a) - middle[a]),
+							`outlet ${n} centred on axis ${a} at yaw ${yaw}`
+						).toBeLessThanOrEqual(h / 2 + 1e-6);
 				});
 			}
 			meshes.dispose();

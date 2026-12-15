@@ -29,24 +29,41 @@ const bySize = (size: PurifierModel['size']) => PURIFIER_MODELS.find((m) => m.si
 const PUBLISHED_CFM: Record<string, number> = {
 	'levoit-core-300p': 143,
 	'levoit-vital-200s': 250,
+	'levoit-core-mini': 34,
+	'levoit-core-300s': 141,
+	'levoit-core-400s': 231,
+	'levoit-core-600s': 391,
+	'levoit-eleva-300x': 161,
+	'levoit-eleva-500x': 301,
+	'levoit-vital-100s': 143,
+	'levoit-everestair': 354,
 	'coway-ap-1512hh': 233,
 	'coway-airmega-400': 376
 };
 
 test.describe('the purifiers in the catalog', () => {
 	test('there is one of each size or more, and each lists a top-speed figure as published', () => {
-		expect([...new Set(PURIFIER_MODELS.map((m) => m.size))].sort()).toEqual(['large', 'medium', 'small']);
+		expect([...new Set(PURIFIER_MODELS.map((m) => m.size))].sort()).toEqual([
+			'large',
+			'medium',
+			'small'
+		]);
 		for (const model of PURIFIER_MODELS) {
 			expect(model.cadr.high / CFM, model.id).toBeCloseTo(PUBLISHED_CFM[model.id], 9);
 		}
 		// Bigger purifiers clean faster and are bigger: every small one is slower and shorter than every large one, and the
 		// sizes' average CADRs rise.
 		const of = (size: PurifierModel['size']) => PURIFIER_MODELS.filter((m) => m.size === size);
-		const mean = (size: PurifierModel['size']) => of(size).reduce((sum, m) => sum + m.cadr.high, 0) / of(size).length;
+		const mean = (size: PurifierModel['size']) =>
+			of(size).reduce((sum, m) => sum + m.cadr.high, 0) / of(size).length;
 		for (const small of of('small'))
 			for (const large of of('large')) {
-				expect(small.cadr.high, `${small.id} slower than ${large.id}`).toBeLessThan(large.cadr.high);
-				expect(small.body.height, `${small.id} shorter than ${large.id}`).toBeLessThan(large.body.height);
+				expect(small.cadr.high, `${small.id} slower than ${large.id}`).toBeLessThan(
+					large.cadr.high
+				);
+				expect(small.body.height, `${small.id} shorter than ${large.id}`).toBeLessThan(
+					large.body.height
+				);
 			}
 		expect(mean('small')).toBeLessThan(mean('medium'));
 		expect(mean('medium')).toBeLessThan(mean('large'));
@@ -80,10 +97,21 @@ test.describe('the purifiers in the catalog', () => {
 				for (const s of samples(model, opening, 0.01)) {
 					const [x, y, z] = s.point;
 					if (y >= height - 1e-9) {
-						const inside = model.outline.shape === 'cylinder' ? Math.hypot(x, z) <= width / 2 + 1e-9 : Math.abs(x) <= width / 2 + 1e-9 && Math.abs(z) <= depth / 2 + 1e-9;
-						expect(inside, `${model.id}: a top opening's point ${x.toFixed(3)}, ${z.toFixed(3)} on the top`).toBe(true);
-					} else if (model.outline.shape === 'cylinder') expect(Math.hypot(x, z), model.id).toBeCloseTo(width / 2, 6);
-					else expect(Math.max(Math.abs(x) - width / 2, Math.abs(z) - depth / 2), `${model.id}: on a side`).toBeLessThanOrEqual(1e-9);
+						const inside =
+							model.outline.shape === 'cylinder'
+								? Math.hypot(x, z) <= width / 2 + 1e-9
+								: Math.abs(x) <= width / 2 + 1e-9 && Math.abs(z) <= depth / 2 + 1e-9;
+						expect(
+							inside,
+							`${model.id}: a top opening's point ${x.toFixed(3)}, ${z.toFixed(3)} on the top`
+						).toBe(true);
+					} else if (model.outline.shape === 'cylinder')
+						expect(Math.hypot(x, z), model.id).toBeCloseTo(width / 2, 6);
+					else
+						expect(
+							Math.max(Math.abs(x) - width / 2, Math.abs(z) - depth / 2),
+							`${model.id}: on a side`
+						).toBeLessThanOrEqual(1e-9);
 				}
 			}
 			// The jet leaves slower than a fan's would: a purifier's outlet is a grille over a large area.

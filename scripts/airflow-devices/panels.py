@@ -105,6 +105,25 @@ class Panel:
             self.circle(x, y - 0.3 * s, r * s, ink, start=50, end=130)
         self.circle(x, y - 0.3 * s, 0.04 * s, ink, fill=True)
 
+    def dots(self, x, y, r, n, ink=BLUE, size=0.012, start=0, end=360):
+        """A ring (or arc) of n dots about (x, y): an air-quality ring or a row of speed lights."""
+        for k in range(n):
+            a = math.radians(start + (end - start) * (k + 0.5) / n)
+            self.circle(x + r * math.cos(a), y + r * math.sin(a) * self.w / self.h, size, ink, fill=True)
+
+    def digits(self, x, y, text, size, ink=WHITE):
+        self.text(x, y, text, size, ink)
+
+    def paw(self, x, y, s, ink=WHITE):
+        self.circle(x, y - 0.1 * s, 0.2 * s, ink, fill=True)
+        for dx, dy in ((-0.25, 0.15), (-0.09, 0.3), (0.09, 0.3), (0.25, 0.15)):
+            self.circle(x + dx * s, y + dy * s, 0.08 * s, ink, fill=True)
+
+    def arrow(self, x, y, s, left, ink=WHITE):
+        d = -1 if left else 1
+        self.line(x - d * 0.15 * s, y + 0.25 * s, x + d * 0.15 * s, y, ink)
+        self.line(x + d * 0.15 * s, y, x - d * 0.15 * s, y - 0.25 * s, ink)
+
     def save(self, out, name, glass=GLASS, mask=None):
         """The glow image as drawn; the base is the glass with the same marks printed dark."""
         self.glow.save(f"{out}/{name}_panel_glow.png")
@@ -180,7 +199,178 @@ def vital200s(out):
     base.save(f"{out}/levoit-vital-200s_panel_base.png")
 
 
-MODELS = {"levoit-core-300p": core300, "levoit-vital-200s": vital200s}
+def core_mini(out):
+    """Levoit Core Mini (manual p. 4, A to C): a small black disc. Back: the filter light over speed lights I II III;
+    front: one large power button."""
+    p = Panel(512, 512)
+    p.filter(0.0, 0.55, 0.22)
+    for x, t in ((-0.3, "I"), (0.0, "II"), (0.3, "III")):
+        p.text(x, 0.22, t, 0.12, BLUE)
+    p.power(0.0, -0.35, 0.5)
+    p.save(out, "levoit-core-mini")
+
+
+def core300s(out):
+    """Levoit Core 300S (manual p. 5, A to L): speed lights at the back; fan (left) and auto (right); the air-quality
+    ring of dots round the power button, Wi-Fi above it; sleep (left) and display off (right) beside the ring; the
+    filter light under it; timer (left) and lock (right); a red 88H timer display at the front."""
+    p = Panel(1024, 1024)
+    for x, t in ((-0.2, "I"), (0.0, "II"), (0.2, "III")):
+        p.text(x, 0.72, t, 0.07, BLUE)
+    p.fan(-0.42, 0.42, 0.2)
+    p.auto(0.42, 0.42, 0.2)
+    p.dots(0.0, 0.05, 0.25, 28, BLUE, 0.014)
+    p.power(0.0, 0.05, 0.22)
+    p.wifi(0.0, 0.2, 0.12)
+    p.moon(-0.55, 0.05, 0.2)
+    p.display_off(0.55, 0.05, 0.2)
+    p.filter(0.0, -0.3, 0.12)
+    p.timer(-0.42, -0.35, 0.2)
+    p.lock(0.42, -0.35, 0.2)
+    p.digits(0.0, -0.62, "88H", 0.13, (255, 60, 50))
+    p.save(out, "levoit-core-300s")
+
+
+def round_display(p, y, label_row, size=0.16):
+    """A three-digit PM2.5 display in a dotted air-quality ring, with its labels."""
+    p.dots(0.0, y, 0.34, 36, BLUE, 0.012)
+    p.digits(0.0, y + 0.02, "888", size)
+    p.text(0.0, y - 0.15, label_row, 0.05)
+
+
+def core400s(out):
+    """Levoit Core 400S (manual p. 4, A to N): four speed lights at the back; a row of buttons (fan, auto, sleep,
+    display off, filter, lock, timer) round the dotted ring of the 888 PM2.5 display, Wi-Fi above it; power at the front."""
+    p = Panel(1024, 1024)
+    for k in range(4):
+        p.circle(-0.15 + 0.1 * k, 0.78, 0.02, BLUE, fill=True)
+    round_display(p, 0.05, "PM2.5 ug/m3")
+    p.wifi(0.0, 0.36, 0.1)
+    for (x, y), icon in zip(((-0.55, 0.45), (-0.68, 0.12), (-0.68, -0.22), (-0.5, -0.52), (0.5, -0.52), (0.68, -0.22), (0.68, 0.12)),
+                            (p.fan, p.auto, p.moon, p.display_off, p.filter, p.lock, p.timer)):
+        icon(x, y, 0.17)
+    p.power(0.0, -0.66, 0.2)
+    p.save(out, "levoit-core-400s")
+
+
+def core600s(out):
+    """Levoit Core 600S (manual p. 4, A to O): fan button and four speed lights at the back; sleep (left), auto
+    (right); the dotted ring round the 888 PM2.5 display with filter, Wi-Fi and lock lights above it; filter reset and
+    display off; timer and lock; power at the front."""
+    p = Panel(1024, 1024)
+    p.fan(0.0, 0.75, 0.15)
+    for k in range(4):
+        p.circle(-0.33 + 0.1 * k + (0.36 if k > 1 else 0), 0.75, 0.02, BLUE, fill=True)
+    p.moon(-0.62, 0.35, 0.17)
+    p.auto(0.62, 0.35, 0.17)
+    round_display(p, 0.02, "PM2.5 ug/m3", 0.15)
+    for x in (-0.1, 0.0, 0.1):
+        p.circle(x, 0.28, 0.015, WHITE, fill=True)
+    p.filter(-0.68, -0.1, 0.16)
+    p.display_off(0.68, -0.1, 0.16)
+    p.timer(-0.5, -0.5, 0.17)
+    p.lock(0.5, -0.5, 0.17)
+    p.power(0.0, -0.66, 0.2)
+    p.save(out, "levoit-core-600s")
+
+
+def eleva(out, name, labels):
+    """Levoit Eleva 300X and 500X (manual p. 6, a to m): Wi-Fi, power and the external sensor at the back; the
+    three-digit display with arrows either side and a label row under it; a column of fan-speed lights from TURBO to
+    AUTO; sleep and filter at the left, lock and display off at the right; the fan button at the front. A blue ring
+    lights round the disc's edge."""
+    p = Panel(1024, 1024)
+    p.dots(0.0, 0.0, 0.94, 120, BLUE, 0.008)
+    p.wifi(-0.28, 0.7, 0.13)
+    p.power(0.0, 0.66, 0.17)
+    p.circle(0.28, 0.66, 0.04)
+    p.digits(0.0, 0.25, "020", 0.3)
+    p.arrow(-0.48, 0.25, 0.25, True)
+    p.arrow(0.48, 0.25, 0.25, False)
+    p.text(0.0, 0.02, labels, 0.055)
+    p.text(0.0, -0.18, "TURBO", 0.045)
+    for k in range(4):
+        p.circle(0.0, -0.27 - 0.07 * k, 0.017, BLUE, fill=True)
+    p.text(0.0, -0.6, "AUTO", 0.045)
+    p.moon(-0.5, -0.3, 0.15)
+    p.filter(-0.5, -0.55, 0.12)
+    p.lock(0.5, -0.3, 0.14)
+    p.display_off(0.5, -0.55, 0.14)
+    p.fan(0.0, -0.78, 0.13)
+    p.save(out, name)
+
+
+def strip(out, name, hw, hd, black, louvres, row, icons, extra=None):
+    """A slab's whole top inside its fillet, as for the Vital 200S: white rim, black glass inside `black` (half sizes),
+    the louvres (x0, z0, x1, z1, measured from the middle toward the back) cut out, and the icons at depth `row`."""
+    w, h = 1024, round(1024 * hd / hw)
+    p = Panel(w, h)
+    X = lambda m: m / hw  # noqa: E731
+    Y = lambda m: m / hd  # noqa: E731
+    for kind, x, s in icons:
+        getattr(p, kind)(X(x), Y(row), X(s))
+    if extra:
+        extra(p, X, Y)
+    p.glow.save(f"{out}/{name}_panel_glow.png")
+    from PIL import ImageDraw as D
+    base = Image.new("RGBA", (w, h), (243, 243, 241, 255))
+    d = D.Draw(base)
+    px = lambda x, y: (w / 2 + x / hw * w / 2, h / 2 - y / hd * h / 2)  # noqa: E731
+    d.rounded_rectangle([px(-black[0], black[1]), px(black[0], -black[1])], radius=0.02 / hw * w / 2, fill=(*GLASS, 255))
+    base.paste(Image.new("RGBA", (w, h), (*PRINT, 255)), mask=p.glow.convert("L"))
+    x0, z0, x1, z1 = louvres
+    d.rounded_rectangle([px(x0, z1), px(x1, z0)], radius=0.01 / hw * w / 2, fill=(0, 0, 0, 0))
+    base.save(f"{out}/{name}_panel_base.png")
+
+
+def vital100s(out):
+    """Levoit Vital 100S (manual p. 5, A to N; the maker's top view): seven touch buttons in a row at the front, left
+    to right from the front: sleep, fan speed, auto, power in the air-quality ring (Wi-Fi above), lock, timer, pet mode."""
+    def extra(p, X, Y):
+        for k in range(24):
+            a = 2 * math.pi * k / 24
+            p.circle(X(0.015 * math.cos(a)), Y(-0.052 + 0.015 * math.sin(a)), X(0.001), BLUE, fill=True)
+        p.wifi(X(0.0), Y(-0.04), X(0.006))
+        for x in (-0.064, -0.059, -0.054):
+            p.circle(X(x), Y(-0.04), X(0.0009), BLUE, fill=True)
+        for x in (-0.082, 0.035, 0.082):
+            p.circle(X(x), Y(-0.04), X(0.0009), WHITE, fill=True)
+    strip(out, "levoit-vital-100s", 0.1505, 0.07, (0.1485, 0.0685), (-0.145, -0.025, 0.145, 0.066), -0.052,
+          [("moon", -0.082, 0.01), ("fan", -0.059, 0.01), ("auto", -0.035, 0.01), ("power", 0.0, 0.01), ("lock", 0.035, 0.01), ("timer", 0.059, 0.01), ("paw", 0.082, 0.01)], extra)
+
+
+def everestair(out):
+    """Levoit EverestAir (manual p. 5, A to P): left to right from the front: sleep, auto, turbo, air info and filter,
+    an arc of air-quality lights, the 888 display with three speed bars above it, the matching arc, fan speed, vent
+    angle, timer, and Wi-Fi over the power button at the far right."""
+    def extra(p, X, Y):
+        row = -0.072
+        p.digits(X(0.0), Y(row), "020", X(0.03))
+        for k in range(3):
+            p.line(X(-0.012 + 0.012 * k - 0.004), Y(row + 0.02), X(-0.012 + 0.012 * k + 0.004), Y(row + 0.02), BLUE)
+        for side in (-1, 1):
+            for k in range(7):
+                a = math.radians(-60 + 20 * k)
+                p.circle(X(side * (0.03 + 0.02 * math.cos(a))), Y(row + 0.02 * math.sin(a)), X(0.0011), BLUE, fill=True)
+        p.wifi(X(0.19), Y(row + 0.016), X(0.007))
+        p.text(X(-0.083), Y(row + 0.008), "AIR INFO", X(0.004))
+        p.text(X(-0.083), Y(row - 0.008), "FILTER", X(0.004))
+    strip(out, "levoit-everestair", 0.225, 0.093, (0.222, 0.09), (-0.2, -0.03, 0.2, 0.085), -0.072,
+          [("moon", -0.178, 0.011), ("auto", -0.147, 0.011), ("fan", -0.115, 0.011), ("fan", 0.083, 0.011), ("filter", 0.115, 0.011), ("timer", 0.145, 0.011), ("power", 0.19, 0.011)], extra)
+
+
+MODELS = {
+    "levoit-core-300p": core300,
+    "levoit-vital-200s": vital200s,
+    "levoit-core-mini": core_mini,
+    "levoit-core-300s": core300s,
+    "levoit-core-400s": core400s,
+    "levoit-core-600s": core600s,
+    "levoit-eleva-300x": lambda out: eleva(out, "levoit-eleva-300x", "AQI  PM1.0  PM2.5  PM10"),
+    "levoit-eleva-500x": lambda out: eleva(out, "levoit-eleva-500x", "AQI  PM2.5  PM10  NO2  TVOC"),
+    "levoit-vital-100s": vital100s,
+    "levoit-everestair": everestair,
+}
 
 if __name__ == "__main__":
     out = sys.argv[1]
