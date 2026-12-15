@@ -17,7 +17,7 @@ import { blankSetup, type DeviceState, type Setup } from '../../src/lib/experime
  * Plain TypeScript with no Node or browser API, so the GPU suite's bundler can carry it into the page.
  */
 
-/** A purifier of the catalog's shape: the catalog lists none yet, so the test brings its own. 240 cfm at High is 0.113 m³/s. */
+/** A purifier of the catalog's shape, held apart from the catalog so the test's numbers stay fixed. 240 cfm at High is 0.113 m³/s. */
 export const PURIFIER: DeviceModel = {
 	id: 'test-purifier',
 	name: 'Test purifier',

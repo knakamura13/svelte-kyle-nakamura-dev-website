@@ -290,7 +290,7 @@ def vital200s():
 
 
 # The other eight, from their owner's manuals' drawings and the maker's photos (the research notes in
-# docs/research/airflow/levoit-models.md give each figure's page). Sizes in metres; holes are (diameter, pitch round the
+# docs/research/airflow/device-products.md give each figure's source). Sizes in metres; holes are (diameter, pitch round the
 # body, pitch up it); rings are (inner radius, outer radius, well depth); logos are (height, width).
 from families import drum, slab  # noqa: E402
 
