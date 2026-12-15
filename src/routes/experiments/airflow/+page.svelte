@@ -7,6 +7,7 @@
 	import { linkCatalog, setupFromHash, setupToHash } from '$lib/experiments/airflow/link';
 	import { openingMode } from '$lib/experiments/airflow/load';
 	import { AirflowLoading, provideAirflowLoading } from '$lib/experiments/airflow/loading.svelte';
+	import { trackMouseButtons } from '$lib/experiments/airflow/mouseButtons';
 	import { SCENARIOS } from '$lib/experiments/airflow/scenarios';
 	import LoadingScreen from '$lib/experiments/airflow/ui/LoadingScreen.svelte';
 	import { shortfall } from '$lib/experiments/airflow/ui/clock';
@@ -30,6 +31,8 @@
 	});
 
 	onMount(() => {
+		// Before the engine starts, so a press on the loading screen is counted (mouseButtons.ts).
+		const untrack = trackMouseButtons();
 		const stop = experience.start(detectUnits(navigator.language));
 		// A share link carries its setup in the address. The server never sees it, so it is read here, and again if a link is pasted into the open page.
 		const adopt = () => {
@@ -42,6 +45,7 @@
 		return () => {
 			removeEventListener('hashchange', adopt);
 			stop();
+			untrack();
 		};
 	});
 

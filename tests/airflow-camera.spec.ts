@@ -316,6 +316,47 @@ test.describe('a mouse resting at the edge of the world (#110)', () => {
 		await expect.poll(() => focus(page), { message: 'the resting mouse pans', timeout: 5_000 }).not.toBe(before);
 	});
 
+	/** Opens the page with the opening drift and the mouse at rest in the band on the loading screen (a button held too, if named), and
+	 * waits for the drift to end. The world waits for its models, so holding them keeps the loading screen up until the mouse is there. */
+	async function restOnTheLoadingScreen(page: Page, button?: 'right') {
+		test.setTimeout(180_000);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		let release!: () => void;
+		const resting = new Promise<void>((resolve) => (release = resolve));
+		await page.route('**/airflow/models/**', async (route) => {
+			await resting;
+			await route.continue();
+		});
+		const under = () => page.evaluate(() => document.elementFromPoint(780, 3)?.closest('.loading, canvas')?.tagName);
+		// No `?camera=`, so the opening drift plays.
+		await page.goto('/experiments/airflow?cell=0.3');
+		await page.locator('.loading').waitFor();
+		await page.mouse.move(775, 8);
+		await page.mouse.move(780, 3);
+		if (button) await page.mouse.down({ button });
+		expect(await under(), 'the mouse rests on the loading screen').toBe('DIV');
+		release();
+		await expect(view(page)).toHaveAttribute('data-opening', 'ended', { timeout: 90_000 });
+		expect(await under(), 'the mouse is over the world').toBe('CANVAS');
+	}
+	const pans = async (page: Page) => {
+		const from = await focus(page);
+		await page.waitForTimeout(1_500);
+		return (await focus(page)) !== from;
+	};
+
+	test('a mouse that comes to rest on the loading screen pans once the drift ends, without moving (#123)', async ({ page }) => {
+		await restOnTheLoadingScreen(page);
+		expect(await pans(page), 'the resting mouse pans').toBe(true);
+	});
+
+	test('a right button held since the loading screen does not pan, and once let go the mouse pans (#123)', async ({ page }) => {
+		await restOnTheLoadingScreen(page, 'right');
+		expect(await pans(page), 'the held button').toBe(false);
+		await page.mouse.up({ button: 'right' });
+		expect(await pans(page), 'resting on once the button is let go').toBe(true);
+	});
+
 	test('does nothing for reduced motion', async ({ page }) => {
 		await open(page);
 		expect(await rest(page, { x: 780, y: 3 })).toBe(false);
