@@ -453,7 +453,7 @@ export class WallsView {
 			post.applied = height;
 			for (const mesh of post.meshes) {
 				applyCut(mesh.mesh.geometry, mesh.data, height, mesh.lift);
-				mesh.mesh.visible = height > GONE;
+				this.show(mesh.mesh, height > GONE);
 			}
 		}
 		return easing;
@@ -464,7 +464,14 @@ export class WallsView {
 		const ghost = view.ghost && window;
 		applyCut(mesh.mesh.geometry, mesh.data, ghost ? this.plan.ceiling : height, mesh.lift);
 		mesh.mesh.material = ghost ? this.ghostFor(mesh.material) : mesh.material;
-		mesh.mesh.visible = ghost || height > GONE;
+		this.show(mesh.mesh, ghost || height > GONE);
+	}
+
+	/** Shows or hides a mesh, and marks the shadow map stale when that changes: a hidden mesh casts no shadow. */
+	private show(mesh: Mesh, visible: boolean) {
+		if (mesh.visible === visible) return;
+		mesh.visible = visible;
+		this.shadowsChanged = true;
 	}
 
 	private ghostFor(material: Material): Material {
@@ -477,7 +484,7 @@ export class WallsView {
 			if (part.hides) {
 				const shown = ghost || height > part.top - 1e-3;
 				for (const mesh of part.meshes) {
-					mesh.mesh.visible = shown;
+					this.show(mesh.mesh, shown);
 					mesh.mesh.material = ghost ? this.ghostFor(mesh.material) : mesh.material;
 				}
 				continue;

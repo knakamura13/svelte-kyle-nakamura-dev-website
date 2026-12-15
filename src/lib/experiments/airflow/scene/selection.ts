@@ -204,9 +204,16 @@ export function wallDistance(origin: Vec3, direction: Vec3, walls: readonly Box[
 	return nearest;
 }
 
-/** The box a click takes for a door or window as its wall stands now: its whole frame, or what is left of it in a cut wall. */
-export function pickBox(scene: Pick<PickScene, 'plan' | 'cutAt'>, opening: OpeningSpec): Box {
+/** A wall cut this low, m, is hidden (the cutaway's): nothing of a door in it is drawn, so a click does not take one. */
+const HIDDEN_CUT = 0.005;
+
+/**
+ * The box a click takes for a door or window as its wall stands now: its whole frame, what is left of it in a cut wall, or null for a
+ * door in a hidden wall, of which nothing is drawn. A window in a hidden wall stands whole (`WallsView.openingCut` is null for it).
+ */
+export function pickBox(scene: Pick<PickScene, 'plan' | 'cutAt'>, opening: OpeningSpec): Box | null {
 	const cut = scene.cutAt?.(opening.id) ?? null;
+	if (cut !== null && cut < HIDDEN_CUT) return null;
 	return cut === null ? openingBox(scene.plan, opening) : cutOpeningBox(scene.plan, opening, cut);
 }
 
@@ -220,7 +227,11 @@ export function pickTarget(origin: Vec3, direction: Vec3, scene: PickScene, kind
 	const consider = (kind: Target['kind'], id: string, distance: number | null) => {
 		if (distance !== null) hits.push({ kind, id, distance });
 	};
-	if (kinds.includes('opening')) for (const opening of scene.plan.openings) consider('opening', opening.id, rayBox(origin, direction, pickBox(scene, opening)));
+	if (kinds.includes('opening'))
+		for (const opening of scene.plan.openings) {
+			const box = pickBox(scene, opening);
+			if (box) consider('opening', opening.id, rayBox(origin, direction, box));
+		}
 	if (kinds.includes('device'))
 		for (const device of scene.devices) {
 			const model = scene.models.get(device.model);

@@ -5,6 +5,7 @@ import { farDistance, homeView, pose } from '../../src/lib/experiments/airflow/s
 import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
 import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
 import type { WallMode } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
+import { openingBox, pickTarget, type PickScene, type Vec3 } from '../../src/lib/experiments/airflow/scene/selection';
 
 /**
  * In the cutaway, every wall the camera's view cuts drops out of sight, outside or inside, and its windows stand whole in see-through
@@ -56,4 +57,63 @@ test('walls up and walls down draw no ghosts, and going back to cutaway brings t
 	home.update(look, 'cutaway', 0, true);
 	expect(wall('west')).toBe(0);
 	expect(ghosts().length).toBeGreaterThan(0);
+});
+
+/** A Home from its own view, in cutaway, settled. */
+function ownView(id: string) {
+	const plan = planById(id)!;
+	const home = new Home(plan, new Materials(1, null), null, { furniture: false });
+	const bounds = home.bounds;
+	const view = homeView(bounds);
+	const at = pose(view, bounds, farDistance(bounds, (45 * Math.PI) / 180, 1.6));
+	const look = { camera: { x: at.position[0], z: at.position[2] }, focus: { x: view.x, z: view.z }, zoom: view.zoom };
+	home.update(look, 'cutaway', 0, true);
+	return { plan, home, look, origin: at.position as unknown as Vec3 };
+}
+
+test('a door in a hidden wall is not drawn, and a click on its doorway does not choose it', () => {
+	let hidden = 0;
+	for (const id of ['two-bedroom', 'house', 'studio']) {
+		const { plan, home, origin } = ownView(id);
+		const walls = home.walls;
+		const scene: PickScene = { plan, devices: [], models: new Map(), probes: [], furniture: false, walls: walls.standingBoxes(), cutAt: (o) => walls.openingCut(o) };
+		for (const opening of plan.openings) {
+			if ((opening.kind !== 'door' && opening.kind !== 'sliding-door') || walls.openingCut(opening.id) !== 0) continue;
+			hidden++;
+			let drawn = 0;
+			walls.group.traverse((object) => {
+				const mesh = object as Mesh;
+				if (mesh.isMesh && mesh.visible && mesh.userData.opening === opening.id) drawn++;
+			});
+			expect(drawn, `${id} ${opening.id}: nothing of it is drawn`).toBe(0);
+			const box = openingBox(plan, opening, 0);
+			const floor: Vec3 = [(box.min[0] + box.max[0]) / 2, 0, (box.min[2] + box.max[2]) / 2];
+			const d = [floor[0] - origin[0], floor[1] - origin[1], floor[2] - origin[2]];
+			const length = Math.hypot(...d);
+			expect(pickTarget(origin, [d[0] / length, d[1] / length, d[2] / length], scene)?.id, `${id} ${opening.id}: a click on its doorway`).not.toBe(opening.id);
+		}
+	}
+	expect(hidden, 'the views hide some doors').toBeGreaterThan(5);
+});
+
+test('the shadow map is redrawn on every frame a wall’s pieces appear or disappear, so the light does not depend on timing', () => {
+	const { home, look } = ownView('one-bedroom');
+	const casters = () => {
+		const shown: boolean[] = [];
+		home.walls.group.traverse((object) => {
+			const mesh = object as Mesh;
+			if (mesh.isMesh && mesh.castShadow) shown.push(mesh.visible);
+		});
+		return shown.join();
+	};
+	home.update(look, 'up', 0, true);
+	home.takeShadowChange();
+	let drawn = casters();
+	for (const mode of ['cutaway', 'up', 'cutaway'] as const)
+		for (let frame = 0; frame < 120; frame++) {
+			home.update(look, mode, 1 / 60, false);
+			const now = casters();
+			if (home.takeShadowChange()) drawn = now;
+			expect(drawn, `${mode}, frame ${frame}: the shadow map holds what is drawn`).toBe(now);
+		}
 });
