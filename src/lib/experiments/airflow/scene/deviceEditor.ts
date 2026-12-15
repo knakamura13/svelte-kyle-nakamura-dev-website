@@ -124,12 +124,13 @@ export class DeviceEditor {
 	/**
 	 * Which ring of the chosen device's gizmo is at `at` (normalized device coordinates), or null: the one whose line, as drawn on screen,
 	 * passes within `HIT_PIXELS` of the pointer, whatever angle the camera sees it at. Where they cross, the nearer line takes it. Where any
-	 * device is under the pointer, the chosen one or a neighbour inside the band, the device takes the press to move and no ring does: the
-	 * aim ring stands up through the chosen device, and the turn ring's band can reach a fan or purifier beside it.
+	 * device's body is under the pointer, the chosen one or a neighbour inside the band, the device takes the press to move and no ring does:
+	 * the aim ring stands up through the chosen device, and the turn ring's band can reach a fan or purifier beside it. A floor symbol is not
+	 * a body: the turn ring crosses the chosen fan's own symbol on screen, and the ring drawn there takes the press.
 	 */
 	handleAt(at: { x: number; y: number }, chosen: string | null): 'turn' | 'tilt' | null {
 		if (!chosen || !this.handles.visible) return null;
-		if (this.deviceAt(at)) return null;
+		if (this.deviceAt(at, true)) return null;
 		const camera = this.host.camera;
 		const height = this.host.height();
 		const width = height * camera.aspect;
@@ -173,10 +174,11 @@ export class DeviceEditor {
 		return id ? { part: 'body', id } : null;
 	}
 
-	/** The device whose body is under `at` (normalized device coordinates), or null. */
-	private deviceAt(at: { x: number; y: number }) {
+	/** The device whose body or floor symbol is under `at` (normalized device coordinates), or null; with `bodies`, its body only. */
+	private deviceAt(at: { x: number; y: number }, bodies = false) {
 		this.aimRay(at);
-		const hit = this.raycaster.intersectObject(this.host.devices.group, true)[0];
+		const hits = this.raycaster.intersectObject(this.host.devices.group, true);
+		const hit = bodies ? hits.find((h) => !DeviceMeshes.inSymbol(h.object)) : hits[0];
 		return hit ? DeviceMeshes.deviceOf(hit.object) : null;
 	}
 

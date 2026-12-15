@@ -256,6 +256,12 @@ export class DeviceMeshes {
 		return null;
 	}
 
+	/** Whether a mesh is part of a device's floor symbol (its ring, halo, arrow or click disc) and not of its body. */
+	static inSymbol(object: Object3D | null): boolean {
+		for (let node: Object3D | null = object; node; node = node.parent) if (node.userData.symbol) return true;
+		return false;
+	}
+
 	private drop(id: string) {
 		const item = this.items.get(id);
 		if (!item) return;

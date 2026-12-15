@@ -147,6 +147,8 @@ interface Slot {
 	 * took the camera). Null where none played. Tests wait on it, since the drift keeps its own clock and not the page's.
 	 */
 	drift: 'playing' | 'ended' | 'stopped' | null;
+	/** Where a mouse with no button held rests over the world, px from its top left, or null: the edge pan starts from it once the opening lets go. */
+	rest: { x: number; y: number } | null;
 	undo: (() => void)[];
 }
 
@@ -278,6 +280,7 @@ export class AirflowStage implements StageHost {
 			playOpening: false,
 			opening: null,
 			drift: null,
+			rest: null,
 			undo: []
 		};
 		this.slot = slot;
@@ -524,6 +527,8 @@ export class AirflowStage implements StageHost {
 		if (slot.opening && !slot.opening.update(Math.min(0.25, real))) {
 			slot.opening = null;
 			slot.drift = 'ended';
+			// A mouse that rested in the edge band through the drift pans from now on, without having to move.
+			slot.world.controls.setEdge(slot.rest);
 			// The frame that puts the camera at the drift's end is drawn, and its marks written, even if nothing else moves.
 			this.dirty = true;
 		}
@@ -598,6 +603,8 @@ export class AirflowStage implements StageHost {
 			slot.opening = null;
 			slot.drift = 'stopped';
 			view.dataset.opening = 'stopped';
+			// A key or the wheel leaves the mouse where it rests, which pans from now on if it is in the edge band.
+			if (controls.setEdge(slot.rest)) this.invalidate();
 		};
 		for (const type of ['pointerdown', 'keydown', 'wheel', 'touchstart'] as const) on(window, type, takeOver, { capture: true, passive: true });
 
@@ -663,12 +670,12 @@ export class AirflowStage implements StageHost {
 		 * The opening's drift has the camera until it ends or the visitor takes it.
 		 */
 		const edge = (event: PointerEvent | null) => {
-			let at: { x: number; y: number } | null = null;
-			if (event && event.pointerType === 'mouse' && !event.buttons && !slot.opening) {
+			slot.rest = null;
+			if (event && event.pointerType === 'mouse' && !event.buttons) {
 				const box = canvas.getBoundingClientRect();
-				at = { x: event.clientX - box.left, y: event.clientY - box.top };
+				slot.rest = { x: event.clientX - box.left, y: event.clientY - box.top };
 			}
-			if (controls.setEdge(at)) this.invalidate();
+			if (controls.setEdge(slot.opening ? null : slot.rest)) this.invalidate();
 		};
 		on(canvas, 'pointermove', (event) => {
 			edge(event);

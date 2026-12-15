@@ -303,6 +303,19 @@ test.describe('a mouse resting at the edge of the world (#110)', () => {
 		expect(await panning(), 'resting on after a click in the band').toBe(true);
 	});
 
+	test('a mouse that rests in the band through the opening drift pans once the drift ends, without moving (#120)', async ({ page }) => {
+		test.setTimeout(150_000);
+		await page.emulateMedia({ reducedMotion: 'no-preference' });
+		// No `?camera=`, so the opening drift plays.
+		await page.goto('/experiments/airflow?cell=0.3');
+		await expect(view(page)).toHaveAttribute('data-opening', 'playing', { timeout: 60_000 });
+		await page.mouse.move(780, 3, { steps: 4 });
+		expect(await page.evaluate(() => document.elementFromPoint(780, 3)?.tagName)).toBe('CANVAS');
+		await expect(view(page)).toHaveAttribute('data-opening', 'ended', { timeout: 30_000 });
+		const before = await focus(page);
+		await expect.poll(() => focus(page), { message: 'the resting mouse pans', timeout: 5_000 }).not.toBe(before);
+	});
+
 	test('does nothing for reduced motion', async ({ page }) => {
 		await open(page);
 		expect(await rest(page, { x: 780, y: 3 })).toBe(false);
@@ -312,6 +325,22 @@ test.describe('a mouse resting at the edge of the world (#110)', () => {
 test.describe('the camera’s controls (#111)', () => {
 	const hint = (page: Page) => page.getByRole('note', { name: 'Camera controls' });
 	const panel = (page: Page) => page.getByRole('dialog', { name: 'Camera controls' });
+
+	test('a tilt drag that wobbles a pixel sideways is not a turn: the hint stays (#119)', async ({ page }) => {
+		await open(page);
+		await expect(hint(page)).toBeVisible({ timeout: 10_000 });
+		const pitch = await view(page).getAttribute('data-pitch');
+		await page.mouse.move(720, 400);
+		await page.mouse.down({ button: 'right' });
+		await page.mouse.move(720, 450, { steps: 5 });
+		await page.mouse.move(721, 451);
+		await page.mouse.move(721, 520, { steps: 5 });
+		await page.mouse.up({ button: 'right' });
+		await expect(view(page)).not.toHaveAttribute('data-pitch', pitch!);
+		await expect(view(page)).toHaveAttribute('data-turned', 'false');
+		await expect(hint(page)).toBeVisible();
+		expect(await page.evaluate(() => localStorage.getItem('airflow:camera-hint-gone'))).toBeNull();
+	});
 
 	test('a hint names the mouse’s camera controls, opens the full list, and once dismissed does not come back', async ({ page }) => {
 		await open(page);
