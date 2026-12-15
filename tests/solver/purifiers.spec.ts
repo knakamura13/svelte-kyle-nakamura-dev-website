@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { DEVICE_MODELS, PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
 import { PURIFIER_MARKS, purifierCadr } from '../../src/lib/experiments/airflow/devices/model';
+import { openingArea, samples } from '../../src/lib/experiments/airflow/devices/openings';
 import { CFM, type PurifierModel } from '../../src/lib/experiments/airflow/devices/types';
 import type { HomePlan } from '../../src/lib/experiments/airflow/homes/types';
 import { plans } from '../../src/lib/experiments/airflow/homes/plans';
@@ -57,14 +58,30 @@ test.describe('the purifiers in the catalog', () => {
 		}
 	});
 
-	test('the inlet band is inside the body, and the outlet is inside its top', () => {
+	test('its openings are on its body, and its jets leave slower than a fan’s', () => {
 		for (const model of PURIFIER_MODELS) {
-			expect(model.inlet.from, model.id).toBeGreaterThanOrEqual(0);
-			expect(model.inlet.to, model.id).toBeLessThanOrEqual(model.body.height);
-			expect(model.inlet.to - model.inlet.from, model.id).toBeGreaterThan(0.1);
-			expect(model.outletDiameter, model.id).toBeLessThanOrEqual(Math.min(model.body.width, model.body.depth));
+			const { width, depth, height } = model.body;
+			expect(model.inlets.length, model.id).toBeGreaterThan(0);
+			expect(model.outlets.length, model.id).toBeGreaterThan(0);
+			for (const opening of [...model.inlets, ...model.outlets]) {
+				if (opening.shape === 'band' || opening.shape === 'panel') {
+					expect(opening.from, model.id).toBeGreaterThanOrEqual(0);
+					expect(opening.to, model.id).toBeLessThanOrEqual(height);
+					expect(opening.to, model.id).toBeGreaterThan(opening.from);
+				}
+				// Every point of it is on the body's surface: its side, or its top.
+				for (const s of samples(model, opening, 0.01)) {
+					const [x, y, z] = s.point;
+					if (y >= height - 1e-9) {
+						const inside = model.outline.shape === 'cylinder' ? Math.hypot(x, z) <= width / 2 + 1e-9 : Math.abs(x) <= width / 2 + 1e-9 && Math.abs(z) <= depth / 2 + 1e-9;
+						expect(inside, `${model.id}: a top opening's point ${x.toFixed(3)}, ${z.toFixed(3)} on the top`).toBe(true);
+					} else if (model.outline.shape === 'cylinder') expect(Math.hypot(x, z), model.id).toBeCloseTo(width / 2, 6);
+					else expect(Math.max(Math.abs(x) - width / 2, Math.abs(z) - depth / 2), `${model.id}: on a side`).toBeLessThanOrEqual(1e-9);
+				}
+			}
 			// The jet leaves slower than a fan's would: a purifier's outlet is a grille over a large area.
-			const speed = model.cadr.high / ((Math.PI * model.outletDiameter ** 2) / 4);
+			const area = model.outlets.reduce((sum, o) => sum + openingArea(model, o), 0);
+			const speed = model.cadr.high / area;
 			expect(speed, `${model.id}: ${speed.toFixed(1)} m/s`).toBeLessThan(8);
 		}
 	});

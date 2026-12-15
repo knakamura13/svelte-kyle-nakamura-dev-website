@@ -1,0 +1,47 @@
+import type { Object3D } from 'three';
+import type { DeviceModel } from '../devices/types';
+
+/**
+ * The 3D models drawn for devices that have one (`PurifierModel.look`): GLB files under `static/airflow/models/devices/`, built from
+ * `art/airflow/devices/` (their README says how). A model is fetched the first time a device of it is drawn or the catalog shows it,
+ * never before, so a page that places no such device downloads none. Each file is fetched once and kept; the meshes it holds are shared
+ * by every device drawn with it (`scene/deviceMeshes.ts` clones the tree, not the geometry), so nothing here is ever disposed.
+ *
+ * A model's frame is the body's (`devices/openings.ts`): metres, y up from the base, its front toward -z, centred on its axis. Its parts
+ * named `purifier-inlet-<n>` and `purifier-outlet-<n>` are where the catalog's inlets and outlets are (`tests/solver/deviceLooks.spec.ts`
+ * checks them), and `purifier-lamp` is the display that lights while it runs.
+ */
+
+const ROOT = '/airflow/models/devices';
+const loaded = new Map<string, Object3D>();
+const pending = new Map<string, Promise<Object3D | null>>();
+
+/** The model named `name`, if it has been fetched. */
+export function deviceLook(name: string): Object3D | null {
+	return loaded.get(name) ?? null;
+}
+
+/** Fetches the model named `name` once, resolving to it, or to null when it cannot be had (it is then drawn as a stand-in). */
+export function loadDeviceLook(name: string): Promise<Object3D | null> {
+	const known = pending.get(name);
+	if (known) return known;
+	const promise = (async () => {
+		try {
+			const [{ GLTFLoader }, { MeshoptDecoder }] = await Promise.all([import('three/addons/loaders/GLTFLoader.js'), import('three/addons/libs/meshopt_decoder.module.js')]);
+			const loader = new GLTFLoader().setMeshoptDecoder(MeshoptDecoder);
+			const gltf = await loader.loadAsync(`${ROOT}/${name}.glb`);
+			loaded.set(name, gltf.scene);
+			return gltf.scene as Object3D;
+		} catch (error) {
+			console.warn(`The device model ${name} could not be loaded; a stand-in is drawn.`, error);
+			return null;
+		}
+	})();
+	pending.set(name, promise);
+	return promise;
+}
+
+/** Fetches the models of all of `models` that have one. */
+export async function loadDeviceLooks(models: readonly DeviceModel[]): Promise<void> {
+	await Promise.all(models.map((model) => (model.kind === 'air-purifier' && model.look ? loadDeviceLook(model.look) : null)));
+}

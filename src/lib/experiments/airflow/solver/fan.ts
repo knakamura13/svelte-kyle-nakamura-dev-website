@@ -50,10 +50,26 @@ export function rasterizeFan(grid: Grid, geometry: Geometry, shape: FanShape): F
 				weights.push(weight);
 			}
 
-	// A face between two cells is pushed by half the force of each, along the fan's component on that face's axis.
+	const faces = pushedFaces(grid, geometry, cells, weights, shape.normal);
+	return {
+		cells: Uint32Array.from(cells),
+		cellWeight: Float32Array.from(weights),
+		...faces,
+		normal: [ax, ay, az],
+		area: Math.PI * shape.radius * shape.radius,
+		qMax: shape.qMax,
+		dpMax: shape.dpMax
+	};
+}
+
+/**
+ * The faces a push along `normal` acts on, for cells with weights: a face between two cells is pushed by half the force of each, along
+ * the normal's component on that face's axis. Faces on walls are left out.
+ */
+export function pushedFaces(grid: Grid, geometry: Geometry, cells: readonly number[], weights: readonly number[], normal: readonly [number, number, number]) {
+	const { sx, sxy } = grid;
 	const pushed = new Map<number, number>();
 	const strides = [1, sx, sxy];
-	const normal = [ax, ay, az];
 	const open = [geometry.au, geometry.av, geometry.aw];
 	for (let n = 0; n < cells.length; n++)
 		for (let axis = 0; axis < 3; axis++) {
@@ -74,15 +90,5 @@ export function rasterizeFan(grid: Grid, geometry: Geometry, shape: FanShape): F
 		faceWeight[e] = weight;
 		e++;
 	}
-	return {
-		cells: Uint32Array.from(cells),
-		cellWeight: Float32Array.from(weights),
-		faceAxis,
-		faceIndex,
-		faceWeight,
-		normal: [ax, ay, az],
-		area: Math.PI * shape.radius * shape.radius,
-		qMax: shape.qMax,
-		dpMax: shape.dpMax
-	};
+	return { faceAxis, faceIndex, faceWeight };
 }

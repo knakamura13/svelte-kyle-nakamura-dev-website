@@ -4,6 +4,7 @@ import { DEVICE_MODELS, FAN_MODELS, PURIFIER_MODELS } from '../../src/lib/experi
 import { aimVector, headPosition, oscillatedYaw } from '../../src/lib/experiments/airflow/devices/model';
 import { newDevice } from '../../src/lib/experiments/airflow/devices/placement';
 import { deviceInputs } from '../../src/lib/experiments/airflow/devices/solver';
+import { openingArea, outletDirection, samples, toWorld } from '../../src/lib/experiments/airflow/devices/openings';
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
 import { planById } from '../../src/lib/experiments/airflow/homes/plans';
 import { rasterizePlan } from '../../src/lib/experiments/airflow/homes/rasterize';
@@ -84,60 +85,58 @@ test.describe('a purifier stand-in', () => {
 	/** The centre of a cell, in the scene's axes. */
 	const centreOf = (cell: number) => new Vector3(((cell % sx) + 0.5) * h, (Math.floor((cell % sxy) / sx) + 0.5) * h, (Math.floor(cell / sxy) + 0.5) * h);
 
+	/** Whether a point lies in a cell, with a hair of slack for a point on its boundary. */
+	const inCell = (cell: number, p: readonly number[]) => [0, 1, 2].every((a) => Math.abs(p[a] - centreOf(cell).getComponent(a)) <= h / 2 + 2e-3);
+
 	for (const model of PURIFIER_MODELS) {
-		test(`${model.name} draws its intake where the solver cleans the air and its outlet where the solver's jet leaves, at every yaw`, () => {
+		test(`${model.name} draws its intake and outlets where the solver draws and blows, at every yaw`, () => {
 			const meshes = new DeviceMeshes(models);
 			for (const yaw of [0, 90, 37.5, 200]) {
 				const device = placed(model.id, { yaw });
 				meshes.update([device], 0);
 				const item = meshes.group.children.find((c) => c.userData.deviceId === device.id)!;
 				item.updateMatrixWorld(true);
-				const inlet = item.getObjectByName('purifier-inlet') as Mesh;
-				const outlet = item.getObjectByName('purifier-outlet') as Mesh<CylinderGeometry>;
 				const { sinks, fans, fanIndex } = deviceInputs({ devices: [device], models, raster, fluid: AIR, time: 0 });
+				const at: [number, number, number] = [device.x, device.y, device.z];
+				const world = (opening: Parameters<typeof samples>[1]) => samples(model, opening, 0.01).map((s) => toWorld(s.point, device.yaw, at));
 
-				// The intake: drawn over the solver's band of the body's height, and filled by the cells it cleans, in the band's
-				// own frame, which turns with the body. A cell counts when its centre is within half a cell of the body.
-				const drawn = new Box3().setFromObject(inlet);
-				expect(drawn.min.y, `the band's foot at yaw ${yaw}`).toBeCloseTo(device.y + model.inlet.from, 6);
-				expect(drawn.max.y, `the band's top at yaw ${yaw}`).toBeCloseTo(device.y + model.inlet.to, 6);
-				inlet.geometry.computeBoundingBox();
-				const band = inlet.geometry.boundingBox!;
-				const cells = [...sinks[0].cells].map((cell) => inlet.worldToLocal(centreOf(cell)));
-				expect(cells.length, 'more than the one cell a band thinner than a cell falls back to').toBeGreaterThan(1);
-				const margin = { x: h / 2, y: 0, z: h / 2 };
-				for (const axis of ['x', 'y', 'z'] as const) {
-					const along = cells.map((p) => p[axis]);
-					expect(Math.max(...along), `inside the band on +${axis} at yaw ${yaw}`).toBeLessThanOrEqual(band.max[axis] + margin[axis] + 1e-6);
-					expect(Math.min(...along), `inside the band on -${axis} at yaw ${yaw}`).toBeGreaterThanOrEqual(band.min[axis] - margin[axis] - 1e-6);
-					expect(Math.max(...along), `reaching the band's +${axis} side at yaw ${yaw}`).toBeGreaterThan(band.max[axis] - h);
-					expect(Math.min(...along), `reaching the band's -${axis} side at yaw ${yaw}`).toBeLessThan(band.min[axis] + h);
+				// Each opening is drawn: its grille's box holds every point of the opening, to within the grille's few millimetres.
+				const parts = (name: string) => item.children[0].children.filter((c) => c.name === name) as Mesh[];
+				for (const [name, openings] of [['purifier-inlet', model.inlets], ['purifier-outlet', model.outlets]] as const) {
+					expect(parts(name), name).toHaveLength(openings.length);
+					for (const part of parts(name)) {
+						const box = new Box3().setFromObject(part).expandByScalar(0.006);
+						for (const p of world(openings[part.userData.opening])) expect(box.containsPoint(new Vector3(...p)), `${name} ${part.userData.opening} drawn over ${p.map((v) => v.toFixed(3))} at yaw ${yaw}`).toBe(true);
+					}
 				}
 
-				// The outlet: the solver's jet blows straight up out of the drawn outlet, as wide as it, whatever the yaw.
-				const jet = fans[fanIndex.get(device.id)!];
-				const radius = outlet.geometry.parameters.radiusTop;
-				const axis = outlet.getWorldPosition(new Vector3());
-				const face = new Box3().setFromObject(outlet).max.y;
-				expect(jet.normal).toEqual([0, 1, 0]);
-				expect(jet.area, `as wide as the drawn outlet at yaw ${yaw}`).toBeCloseTo(Math.PI * radius ** 2, 9);
-				const centroid = new Vector3();
-				let weight = 0;
-				jet.cells.forEach((cell, n) => {
-					const p = centreOf(cell);
-					expect(Math.hypot(p.x - axis.x, p.z - axis.z), 'within the outlet and its one-cell soft edge').toBeLessThan(radius + h / 2);
-					centroid.addScaledVector(p, jet.cellWeight[n]);
-					weight += jet.cellWeight[n];
-				});
-				centroid.divideScalar(weight);
-				expect(Math.hypot(centroid.x - axis.x, centroid.z - axis.z), `centred on the outlet at yaw ${yaw}`).toBeLessThan(h / 2);
-				// The jet leaves from the layer of cells that holds the top of the body, where the outlet is drawn.
-				expect(Math.abs(centroid.y - (device.y + model.body.height)), 'from the layer that holds the body’s top').toBeLessThanOrEqual(h / 2 + 1e-9);
-				expect(Math.abs(centroid.y - face), 'within a cell of the outlet’s face').toBeLessThan(h);
-				// And the air it blows comes out of those cells, each by its share of the outlet, none of them a cell of the intake.
-				expect([...sinks[0].outlet.cells]).toEqual([...jet.cells]);
+				// The solver draws air in over the cells the inlets pass through and nowhere else, and blows it out of the outlets' cells.
+				const inlets = model.inlets.flatMap(world);
+				const outlets = model.outlets.flatMap(world);
+				expect(sinks[0].cells.length, 'more than the one cell an inlet in its outlet’s cells falls back to').toBeGreaterThan(1);
+				for (const cell of sinks[0].cells) expect(inlets.some((p) => inCell(cell, p)), `intake cell ${cell} on an inlet at yaw ${yaw}`).toBe(true);
+				for (const cell of sinks[0].outlet.cells) expect(outlets.some((p) => inCell(cell, p)), `outlet cell ${cell} on an outlet at yaw ${yaw}`).toBe(true);
+				expect([...sinks[0].cells].some((cell) => sinks[0].outlet.cells.includes(cell)), 'no cell both draws and blows').toBe(false);
 				expect(sinks[0].outlet.share.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 6);
-				expect([...sinks[0].cells].some((cell) => jet.cells.includes(cell)), 'no cell both draws and blows').toBe(false);
+
+				// Each outlet's jet blows the way the outlet faces, turned with the body, as wide as the opening, centred on it.
+				const first = fanIndex.get(device.id)!;
+				model.outlets.forEach((outlet, n) => {
+					const jet = fans[first + n];
+					const want = toWorld(outletDirection(model, outlet), device.yaw, null);
+					for (let a = 0; a < 3; a++) expect(jet.normal[a], `outlet ${n}'s direction at yaw ${yaw}`).toBeCloseTo(want[a], 6);
+					expect(jet.area / openingArea(model, outlet), `outlet ${n} as wide as the opening`).toBeCloseTo(1, 2);
+					const points = world(outlet);
+					const middle = [0, 1, 2].map((a) => points.reduce((sum, p) => sum + p[a], 0) / points.length);
+					const centroid = new Vector3();
+					let weight = 0;
+					jet.cells.forEach((cell, c) => {
+						centroid.addScaledVector(centreOf(cell), jet.cellWeight[c]);
+						weight += jet.cellWeight[c];
+					});
+					centroid.divideScalar(weight);
+					for (let a = 0; a < 3; a++) expect(Math.abs(centroid.getComponent(a) - middle[a]), `outlet ${n} centred on axis ${a} at yaw ${yaw}`).toBeLessThanOrEqual(h / 2 + 1e-6);
+				});
 			}
 			meshes.dispose();
 		});

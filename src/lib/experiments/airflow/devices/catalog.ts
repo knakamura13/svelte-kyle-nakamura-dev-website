@@ -101,8 +101,10 @@ const levoitCore300P: PurifierModel = {
 	size: 'small',
 	body: { width: 8.7 * IN, depth: 8.7 * IN, height: 14.2 * IN },
 	cadr: fromTopSpeed(143 * CFM),
-	inlet: { from: 0.02, to: 0.02 + 6 * IN },
-	outletDiameter: 0.176,
+	outline: { shape: 'cylinder' },
+	inlets: [{ shape: 'band', from: 0.02, to: 0.02 + 6 * IN }],
+	// The ring grille on the top, 7.8 in across, round the 3.6 in control panel.
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: (3.6 / 2) * IN, outer: (7.8 / 2) * IN }],
 	source:
 		'Levoit Core 300-P owner\'s manual, https://levoit.com/cdn/shop/files/HEAPAPLVNUS0161Y_Core_300-p_Air_Purifier_manual_US_A2-241204_1.pdf (read 2026-10-14): smoke CADR 143 cfm at the highest speed (p. 2, Specifications), size 8.7 x 8.7 x 14.2 in (p. 2), inlet and outlet positions (p. 5). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated from an undimensioned drawing: the inlet band\'s height and the outlet\'s open area.'
 };
@@ -121,8 +123,9 @@ const cowayMighty: PurifierModel = {
 	size: 'medium',
 	body: { width: 16.8 * IN, depth: 9.6 * IN, height: 18.3 * IN },
 	cadr: fromTopSpeed(233 * CFM),
-	inlet: { from: 0.03, to: 0.34 },
-	outletDiameter: 0.14,
+	outline: { shape: 'box', corner: 0.05 },
+	inlets: [{ shape: 'band', from: 0.03, to: 0.34 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0, outer: 0.07 }],
 	source:
 		'Coway Airmega Mighty AP-1512HH, https://cowaymega.com/products/mighty-air-purifier-ap-1512hh and owner\'s manual https://cdn.shopify.com/s/files/1/0351/1864/5383/files/9240281_AP-1512HH__Manual_US__25.11.13.pdf (read 2026-10-14): smoke CADR 233 cfm at the highest speed (the AHAM directory prints the same, no unit on the maker\'s page), size 16.8 x 18.3 x 9.6 in W x H x D (manual p. 1), outlet grille on the top at the back (p. 7). Derived, not published: CADR at the lower speeds is the top figure times the speed\'s power mark. Not published and estimated: where the inlet is (taken as the front, over the lower three quarters of the body) and the size of both openings.'
 };
@@ -141,8 +144,9 @@ const cowayAirmega400: PurifierModel = {
 	size: 'large',
 	body: { width: 14.8 * IN, depth: 14.8 * IN, height: 22.8 * IN },
 	cadr: fromTopSpeed(376 * CFM),
-	inlet: { from: 0.08, to: 0.52 },
-	outletDiameter: 12 * IN,
+	outline: { shape: 'box', corner: 0.05 },
+	inlets: [{ shape: 'band', from: 0.08, to: 0.52 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0, outer: 6 * IN }],
 	source:
 		'Coway Airmega 400 (AP-2015F): smoke CADR 376 cfm at the highest speed, ENERGY STAR certified-product data, https://data.energystar.gov/resource/gaa3-swy6.json?pd_id=4512742 (read 2026-10-14; Coway\'s page https://cowaymega.com/products/airmega-400 prints 328, no unit, with no certified record behind it); size 22.8 x 14.8 x 14.8 in H x W x D (owner\'s manual https://original.accentuate.io/4791712645255/1590201445072/Coway-Airmega-300-400-Series-Manual.pdf p. 26); outlet grille on top and perforated side covers (pp. 9 and 14). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Not published and estimated: the sizes of the inlet and outlet.'
 };

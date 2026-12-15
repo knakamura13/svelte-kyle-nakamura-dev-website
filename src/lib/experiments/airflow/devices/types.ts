@@ -33,14 +33,45 @@ export interface FanModel extends ModelBase {
 	shutoff?: number;
 }
 
+/**
+ * A side of a purifier's body, in its own frame: the front is where its controls face, which is the way the device's yaw points (local
+ * -z), and right is the device's own right (local +x), the viewer's left when facing its front.
+ */
+export type BodyFace = 'front' | 'back' | 'left' | 'right';
+
+/**
+ * An opening in a purifier's body, where the real unit takes air in or lets it out, in the body's own frame: x to its right, y up from
+ * its base, z toward its back (the front faces -z), metres, centred on the body's axis (`devices/openings.ts` turns one into points).
+ */
+export type Opening =
+	/**
+	 * A band round the side, from `from` to `to` m above the base. On a box, only over the listed faces (all four if none are listed),
+	 * each with half of the rounded corners beside it. On a cylinder, over `arc` (degrees clockwise from the front seen from above, the
+	 * whole way round if none).
+	 */
+	| { shape: 'band'; from: number; to: number; faces?: BodyFace[]; arc?: [number, number] }
+	/** A rectangle on the flat of one side: its middle `across` m to the right of the side's middle (seen from outside), `width` m wide, from `from` to `to` m above the base. */
+	| { shape: 'panel'; face: BodyFace; across: number; width: number; from: number; to: number }
+	/** On the top: a ring between `inner` and `outer` m from (x, z), a disc when `inner` is 0. */
+	| { shape: 'ring'; x: number; z: number; inner: number; outer: number }
+	/** On the top: a rectangle centred on (x, z), `width` m along x and `depth` m along z. */
+	| { shape: 'slot'; x: number; z: number; width: number; depth: number };
+
+/** An outlet blows along `direction` (the body's frame, a unit vector), or straight out of the surface it is on when none is given. */
+export type Outlet = Opening & { direction?: [number, number, number] };
+
 export interface PurifierModel extends ModelBase {
 	kind: 'air-purifier';
 	size: 'small' | 'medium' | 'large';
 	/** Clean air delivery rate for smoke at Sleep, Low, Medium and High, m³/s. */
 	cadr: { sleep: number; low: number; medium: number; high: number };
-	/** Where air goes in, as a band of the body's height, m above the base; and where the clean air comes out, as the diameter of a round outlet on the top, m. */
-	inlet: { from: number; to: number };
-	outletDiameter: number;
+	/** The body's plan: an upright cylinder `body.width` across (as deep as it is wide), or a box whose upright edges are rounded to `corner` m. */
+	outline: { shape: 'cylinder' } | { shape: 'box'; corner: number };
+	/** Where the real unit takes air in, and where the clean air leaves. The solver draws and blows through exactly these (`devices/solver.ts`). */
+	inlets: Opening[];
+	outlets: Outlet[];
+	/** The 3D model drawn for it, under `static/airflow/models/devices/` without the extension; a stand-in is drawn without one. */
+	look?: string;
 }
 
 export type DeviceModel = FanModel | PurifierModel;
