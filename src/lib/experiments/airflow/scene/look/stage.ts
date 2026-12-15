@@ -677,8 +677,6 @@ export class AirflowStage implements StageHost {
 			}
 			if (controls.setEdge(slot.opening ? null : slot.rest)) this.invalidate();
 		};
-		// A mouse that rested on the loading screen is over the world once it goes: the browser says so with a pointerover, and no move.
-		on(canvas, 'pointerover', edge);
 		on(canvas, 'pointermove', (event) => {
 			edge(event);
 			const ndc = this.ndc(event, canvas);

@@ -316,20 +316,6 @@ test.describe('a mouse resting at the edge of the world (#110)', () => {
 		await expect.poll(() => focus(page), { message: 'the resting mouse pans', timeout: 5_000 }).not.toBe(before);
 	});
 
-	test('a mouse that rested in the band since the loading screen pans once the drift ends, without moving (#120)', async ({ page }) => {
-		test.setTimeout(150_000);
-		await page.emulateMedia({ reducedMotion: 'no-preference' });
-		await page.goto('/experiments/airflow?cell=0.3');
-		// The mouse comes to rest while the loading screen still covers the world, so the world never sees it move.
-		await view(page).locator('canvas').waitFor();
-		await page.mouse.move(780, 3, { steps: 4 });
-		expect(await page.evaluate(() => document.elementFromPoint(780, 3)?.tagName)).not.toBe('CANVAS');
-		await expect(view(page)).toHaveAttribute('data-opening', 'playing', { timeout: 60_000 });
-		await expect(view(page)).toHaveAttribute('data-opening', 'ended', { timeout: 30_000 });
-		const before = await focus(page);
-		await expect.poll(() => focus(page), { message: 'the resting mouse pans', timeout: 5_000 }).not.toBe(before);
-	});
-
 	test('does nothing for reduced motion', async ({ page }) => {
 		await open(page);
 		expect(await rest(page, { x: 780, y: 3 })).toBe(false);
