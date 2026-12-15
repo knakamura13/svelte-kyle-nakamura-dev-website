@@ -633,6 +633,8 @@ export class Selection {
 		// A chosen door whose wall the cutaway hid stays chosen (the Inspector still shows it), but its menu beside it in the view closes,
 		// and it has no outline: nothing floats over the bare floor.
 		if (selection && this.host.params.menu && this.hidden(selection)) this.host.params.select(selection, false);
+		// The pointer may rest on a door when its wall drops out of sight: the hover is forgotten, so no label promises a click on it.
+		if (hovered && this.hidden(hovered)) this.host.params.hover(null);
 		const chosen = selection && !this.hidden(selection) ? selection : null;
 		this.draw(this.chosen, 'chosen', chosen);
 		const under = hovered && !(selection && hovered.kind === selection.kind && hovered.id === selection.id) ? hovered : null;

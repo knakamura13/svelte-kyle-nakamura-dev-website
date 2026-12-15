@@ -120,7 +120,7 @@ test('the shadow map is redrawn on every frame a wall’s pieces appear or disap
 		}
 });
 
-test('a door chosen when its wall is hidden stays chosen, but its menu in the view closes and no outline floats over the bare floor', () => {
+test('a door chosen or hovered when its wall is hidden stays chosen, but its menu in the view closes, its hover is forgotten, and no outline floats over the bare floor', () => {
 	const { plan, home, look } = ownView('two-bedroom');
 	const walls = home.walls;
 	const door = plan.openings.find((o) => (o.kind === 'door' || o.kind === 'sliding-door') && walls.openingCut(o.id) === 0)!;
@@ -129,6 +129,7 @@ test('a door chosen when its wall is hidden stays chosen, but its menu in the vi
 	camera.lookAt(look.focus.x, 0, look.focus.z);
 	camera.updateMatrixWorld();
 	const chosen: [Target | null, boolean | undefined][] = [];
+	const hovers: (Target | null)[] = [];
 	const target: Target = { kind: 'opening', id: door.id };
 	const params = {
 		tool: 'select',
@@ -140,7 +141,10 @@ test('a door chosen when its wall is hidden stays chosen, but its menu in the vi
 			params.selection = next;
 			params.menu = !!next && !!menu;
 		},
-		hover() {},
+		hover(next: Target | null) {
+			hovers.push(next);
+			params.hovered = next;
+		},
 		setup: { devices: [], furniture: false },
 		probes: [],
 		drag: null
@@ -157,6 +161,7 @@ test('a door chosen when its wall is hidden stays chosen, but its menu in the vi
 	expect(chosen, 'the door stays chosen, its menu closed').toEqual([[target, false]]);
 	selection.update(0, true);
 	expect(chosen.length, 'once: a closed menu is not closed again each frame').toBe(1);
+	expect(hovers, 'the hover on the door is forgotten, once, so no label promises a click').toEqual([null]);
 	const lines = selection as unknown as { chosen: { visible: boolean }; under: { visible: boolean } };
 	expect(lines.chosen.visible, 'no outline for the chosen door').toBe(false);
 	expect(lines.under.visible, 'no outline for the hovered door').toBe(false);
