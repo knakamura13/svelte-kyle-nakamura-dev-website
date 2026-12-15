@@ -1,0 +1,74 @@
+import { expect, test } from '@playwright/test';
+import { PerspectiveCamera, Vector3 } from 'three';
+import { DEVICE_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
+import { planById } from '../../src/lib/experiments/airflow/homes/plans';
+import { DeviceEditor, type EditorHost } from '../../src/lib/experiments/airflow/scene/deviceEditor';
+import type { Point3 } from '../../src/lib/experiments/airflow/scene/deviceMath';
+import { DeviceMeshes } from '../../src/lib/experiments/airflow/scene/deviceMeshes';
+import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
+import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
+import { wallDistance } from '../../src/lib/experiments/airflow/scene/selection';
+import type { DeviceState } from '../../src/lib/experiments/airflow/state';
+
+/**
+ * A device behind a standing wall is not under the pointer, and a drag does not land on the floor behind one, as a probe's pick and
+ * a carried device's do not. The camera stands at eye height in the Two-bedroom's bathroom, looking east and down at the wall it shares
+ * with Bedroom 2 (x = 7.8), with every wall standing. The editor asks the page's wall test (`Selection.walled`), given here as the same
+ * ray against the standing walls.
+ */
+
+const plan = planById('two-bedroom')!;
+const models = new Map(DEVICE_MODELS.map((model) => [model.id, model]));
+const fan = DEVICE_MODELS.find((model) => model.kind === 'box-fan')!;
+const WALL_X = 7.8;
+
+function scene(x: number) {
+	const home = new Home(plan, new Materials(1, null), null, { furniture: false });
+	home.update({ camera: { x: 6.2, z: 6 }, focus: { x: 7, z: 6 }, zoom: 0.1 }, 'up', 0, true);
+	for (const surface of home.pickables) surface.updateMatrixWorld(true);
+	const camera = new PerspectiveCamera(50, 1.6, 0.05, 400);
+	camera.position.set(6.2, 1.6, 6);
+	camera.lookAt(9.5, 0.4, 6);
+	camera.updateProjectionMatrix();
+	camera.updateMatrixWorld(true);
+	const device: DeviceState = { id: 'fan', model: fan.id, x, z: 6, y: 0, yaw: 0, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+	const meshes = new DeviceMeshes(models);
+	meshes.update([device], 0, 1.1, null);
+	meshes.group.updateMatrixWorld(true);
+	const walled = (point: Point3) => {
+		const o = camera.position;
+		const d = new Vector3(point.x - o.x, point.y - o.y, point.z - o.z);
+		const length = d.length();
+		d.normalize();
+		return wallDistance([o.x, o.y, o.z], [d.x, d.y, d.z], home.walls.standingBoxes()) < length - 1e-3;
+	};
+	const moves: [number, number][] = [];
+	const host: EditorHost = { camera, devices: meshes, models, height: () => 900, surfaces: () => home.pickables, footprint: () => plan, walled, select: () => {}, move: (_id, mx, mz) => moves.push([mx, mz]), turn: () => {}, aim: () => {} };
+	const at = (px: number, py: number, pz: number) => {
+		const p = new Vector3(px, py, pz).project(camera);
+		return { x: p.x, y: p.y };
+	};
+	return { editor: new DeviceEditor(host), device, moves, at, walled };
+}
+
+test('a press on a fan behind a standing wall takes nothing, and one on a fan in front of it takes the fan', () => {
+	const behind = scene(9);
+	expect(behind.walled({ x: 9, y: 0.3, z: 6 }), 'the wall is in front of the fan').toBe(true);
+	expect(behind.editor.grabAt(behind.at(9, 0.3, 6), null)).toBeNull();
+	const front = scene(7);
+	expect(front.editor.grabAt(front.at(7, 0.2, 6), null)).toEqual({ part: 'body', id: 'fan' });
+});
+
+test('a fan dragged over a standing wall stays on the near side, and follows the pointer on the floor in front of it', () => {
+	const { editor, device, moves, at } = scene(7);
+	const press = at(7, 0.2, 6);
+	const grab = editor.grabAt(press, null)!;
+	editor.dragTo(grab, press, 'start', device);
+	editor.dragTo(grab, at(7.4, 0, 6.4), 'move', device);
+	expect(moves.at(-1)?.[0], 'on the near floor the fan moves').toBeGreaterThan(7.2);
+	const before = moves.length;
+	editor.dragTo(grab, at(9.5, 0, 6), 'move', device);
+	editor.dragTo(grab, at(9.5, 0, 6), 'end', device);
+	expect(moves.length, 'over the wall the fan is not moved').toBe(before);
+	for (const [x] of moves) expect(x).toBeLessThan(WALL_X);
+});

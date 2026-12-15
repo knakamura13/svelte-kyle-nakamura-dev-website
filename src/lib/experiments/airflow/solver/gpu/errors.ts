@@ -9,8 +9,8 @@ export type GpuFailure =
 	| 'no-adapter'
 	/**
 	 * The adapter is the browser's software fallback (`isFallbackAdapter`), which runs the solver slower than the CPU worker: SwiftShader
-	 * in Chrome on an M3 Max took 15.6 to 75 ms a step and ran the Studio and the house 1.5 to 4.2 times slower than the worker at the same
-	 * grid. Refused only when asked (`refuseSoftware`).
+	 * in Chrome on an M3 Max took 15.6 to 75 ms a step and ran the Studio and the house 1.5 to 6.2 times slower than the worker at the same
+	 * grid, over two sets of runs at 0.3 and 0.2 m. Refused only when asked (`refuseSoftware`).
 	 */
 	| 'software'
 	/** `requestDevice()` failed. */

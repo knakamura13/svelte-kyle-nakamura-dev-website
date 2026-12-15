@@ -34,6 +34,8 @@ export interface EditorHost {
 	/** The floor and the furniture, which a dragged device stands on, and the footprint of the home. */
 	surfaces(): readonly Object3D[];
 	footprint(): { width: number; depth: number };
+	/** Whether a standing wall is between the camera and a point: a device behind one is not under the pointer, and a drag does not land there. */
+	walled?(point: Point3): boolean;
 	select(id: string | null): void;
 	move(id: string, x: number, z: number): void;
 	turn(id: string, yaw: number): void;
@@ -179,7 +181,14 @@ export class DeviceEditor {
 		this.aimRay(at);
 		const hits = this.raycaster.intersectObject(this.host.devices.group, true);
 		const hit = bodies ? hits.find((h) => !DeviceMeshes.inSymbol(h.object)) : hits[0];
-		return hit ? DeviceMeshes.deviceOf(hit.object) : null;
+		if (!hit || this.host.walled?.(hit.point)) return null;
+		return DeviceMeshes.deviceOf(hit.object);
+	}
+
+	/** The floor or furniture under the pointer, or null where there is none or a standing wall is in front of it (the fan stays where it was). */
+	private surfaceAt(at: { x: number; y: number }) {
+		const under = pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces());
+		return under && !this.host.walled?.(under) ? under : null;
 	}
 
 	/** Starts, follows and ends a drag of what `grabAt` returned. A ring snaps to its step unless `free` (Shift held). */
@@ -191,7 +200,7 @@ export class DeviceEditor {
 		}
 		if (phase === 'start') {
 			this.host.select(grab.id);
-			const under = grab.part === 'body' ? pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces()) : null;
+			const under = grab.part === 'body' ? this.surfaceAt(at) : null;
 			this.drag = { grab, offset: under ? { x: device.x - under.x, z: device.z - under.z } : { x: 0, z: 0 } };
 			return;
 		}
@@ -200,7 +209,7 @@ export class DeviceEditor {
 		const ray = this.aimRay(at);
 		const model = this.host.models.get(device.model);
 		if (grab.part === 'body') {
-			const under = pointOnSurface(this.host.camera, at, this.host.footprint(), this.host.surfaces());
+			const under = this.surfaceAt(at);
 			if (under) this.host.move(grab.id, under.x + drag.offset.x, under.z + drag.offset.z);
 		} else if (grab.part === 'turn' && model) {
 			// The ring lies at the head's height: where the pointer meets that plane is the way to face.
