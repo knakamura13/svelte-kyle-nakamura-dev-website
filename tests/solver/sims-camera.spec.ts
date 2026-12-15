@@ -240,6 +240,24 @@ test.describe('the controls', () => {
 		}
 	});
 
+	test('a tilt drag that wobbles a pixel sideways is not a turn; one that goes a click’s slop across is, once (#119)', () => {
+		const { controls } = rig();
+		controls.pointerDown(mouse(2, 720, 400));
+		controls.pointerMove(mouse(2, 720, 450));
+		controls.pointerMove(mouse(2, 721, 451));
+		controls.pointerMove(mouse(2, 721, 520));
+		controls.pointerMove(mouse(2, 713, 560));
+		expect(controls.turns, 'up to 7 px either side of where the drag began').toBe(0);
+		controls.pointerMove(mouse(2, 728, 560));
+		controls.pointerMove(mouse(2, 760, 560));
+		controls.pointerMove(mouse(2, 720, 560));
+		expect(controls.turns, 'past the slop: one turn for the whole drag').toBe(1);
+		controls.pointerUp(mouse(2, 720, 560));
+		controls.pointerDown(mouse(2, 100, 100));
+		controls.pointerMove(mouse(2, 92, 100));
+		expect(controls.turns, 'the next drag counts again').toBe(2);
+	});
+
 	test('pan with a middle drag: the Home follows the pointer', () => {
 		const { controls } = rig();
 		settle(controls);

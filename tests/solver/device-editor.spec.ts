@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
-import { DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Vector3 } from 'three';
+import { DoubleSide, Mesh, MeshBasicMaterial, PerspectiveCamera, PlaneGeometry, Raycaster, Vector2, Vector3, type Object3D } from 'three';
+import { farDistance, pose } from '../../src/lib/experiments/airflow/scene/camera/sims';
 import { DEVICE_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
 import { headPosition } from '../../src/lib/experiments/airflow/devices/model';
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
@@ -429,4 +430,48 @@ test('a press on a fan or purifier beside the chosen fan takes that device, not 
 				wrong.push(`${model.kind} ${apart} m away: press ${JSON.stringify(grab)}, ring under the cursor ${seen.handle}, hovered ${seen.hovered?.id}`);
 		}
 	expect(wrong, 'where the chosen fan’s ring took a press on another device').toEqual([]);
+});
+
+test('the chosen fan’s turn ring takes a press all the way round, where it crosses the fan’s own floor symbol too (#118)', () => {
+	// At the Sims camera's middle zooms the ring's near side crosses the fan's floor symbol (its invisible click disc) on screen. The
+	// symbol is not a body, so the ring drawn there turns the fan, and the hover says so by the same test. Where the fan's body stands in
+	// front of the ring (low down), the body still takes the press.
+	const fan = kind('box-fan');
+	const home = { width: 12, depth: 7.8, ceiling: 2.4 };
+	const fov = (45 * Math.PI) / 180;
+	const far = farDistance(home, fov, 1.6);
+	const inSymbol = (object: Object3D | null): boolean => !!object && (object.userData.symbol === true || inSymbol(object.parent));
+	let overSymbol = 0;
+	for (const zoom of [0.15, 0.25, 0.35, 0.45, 0.55, 0.65]) {
+		const p = pose({ x: 3, z: 4, yaw: 0, zoom, tilt: 0 } as Parameters<typeof pose>[0], home, far);
+		const lens = new PerspectiveCamera(45, 1.6, 0.1, 400);
+		lens.position.set(...p.position);
+		lens.lookAt(...p.target);
+		lens.updateProjectionMatrix();
+		lens.updateMatrixWorld(true);
+		const state: DeviceState = { id: 'A', model: fan.id, x: 3, z: 4, y: 0, yaw: 0, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+		const meshes = new DeviceMeshes(models);
+		meshes.update([state], 0, 0.02, 'A');
+		meshes.group.updateMatrixWorld(true);
+		const host: EditorHost = { camera: lens, devices: meshes, models, height: () => 800, surfaces: () => [], footprint: () => ({ width: 12, depth: 8 }), select() {}, move() {}, turn() {}, aim() {} };
+		const editor = new DeviceEditor(host);
+		editor.update(state);
+		const head = new Vector3(...headPosition(fan, state));
+		const missed: string[] = [];
+		const ray = new Raycaster();
+		for (let deg = 0; deg < 360; deg += 5) {
+			const a = (deg * Math.PI) / 180;
+			const q = head.clone().add(new Vector3(Math.sin(a) * editor.handleRadius, 0, -Math.cos(a) * editor.handleRadius)).project(lens);
+			const at = { x: q.x, y: q.y };
+			ray.setFromCamera(new Vector2(at.x, at.y), lens);
+			const hits = ray.intersectObject(meshes.group, true);
+			// Over the fan's body the body takes the press to move it (as in the test of the aim ring above): only the rest is the ring's.
+			if (hits.some((hit) => !inSymbol(hit.object))) continue;
+			if (hits.length) overSymbol++;
+			const grab = editor.grabAt(at, 'A');
+			if (editor.handleAt(at, 'A') !== 'turn' || grab?.part !== 'turn') missed.push(`zoom ${zoom} ${deg}°: ${JSON.stringify(grab)}`);
+		}
+		expect(missed, `points on the turn ring a press does not take as the ring, zoom ${zoom}`).toEqual([]);
+	}
+	expect(overSymbol, 'the ring crosses the floor symbol somewhere, or this test proves nothing').toBeGreaterThan(0);
 });

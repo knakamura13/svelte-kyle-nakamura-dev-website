@@ -1,4 +1,5 @@
 import { MathUtils, type PerspectiveCamera } from 'three';
+import { SLOP_PX } from '../input';
 import {
 	clampFocus,
 	clampTilt,
@@ -99,6 +100,9 @@ interface Drag {
 	kind: 'turn' | 'pan';
 	x: number;
 	y: number;
+	/** Where a turn drag began across, px, and whether it has gone far enough sideways to count as a turn (`turns`). */
+	startX: number;
+	turned: boolean;
 }
 
 /**
@@ -264,12 +268,12 @@ export class SimsCamera {
 				this.drags.clear();
 				const [a, b] = [...this.touches.values()];
 				this.pinch = { spread: Math.hypot(a.x - b.x, a.y - b.y), angle: Math.atan2(b.y - a.y, b.x - a.x), zoom: this.goal.zoom, yaw: this.goal.yaw };
-			} else if (this.touches.size === 1) this.drags.set(event.pointerId, { kind: 'pan', x: event.clientX, y: event.clientY });
+			} else if (this.touches.size === 1) this.drags.set(event.pointerId, { kind: 'pan', x: event.clientX, y: event.clientY, startX: event.clientX, turned: false });
 			return true;
 		}
 		const kind = event.button === 2 || (event.button === 0 && event.altKey) ? 'turn' : event.button === 1 ? 'pan' : null;
 		if (!kind) return false;
-		this.drags.set(event.pointerId, { kind, x: event.clientX, y: event.clientY });
+		this.drags.set(event.pointerId, { kind, x: event.clientX, y: event.clientY, startX: event.clientX, turned: false });
 		this.touched = true;
 		return true;
 	}
@@ -296,7 +300,12 @@ export class SimsCamera {
 		drag.x = event.clientX;
 		drag.y = event.clientY;
 		if (drag.kind === 'turn') {
-			if (dx) this.turns++;
+			// A tilt drag wobbles sideways by a pixel or two, which turns the camera by a fraction of a degree: it counts as a turn only
+			// once it has gone a click's slop across from where it began.
+			if (!drag.turned && Math.abs(event.clientX - drag.startX) > SLOP_PX) {
+				drag.turned = true;
+				this.turns++;
+			}
 			this.goal.yaw -= dx * TURN_PER_PX;
 			this.goal.tilt = clampTilt(this.goal.tilt + dy * TILT_PER_PX, this.goal.zoom);
 		} else {
@@ -314,7 +323,7 @@ export class SimsCamera {
 		// The finger left on the screen pans again from where it is.
 		if (this.touches.size === 1) {
 			const [[id, at]] = [...this.touches.entries()];
-			this.drags.set(id, { kind: 'pan', x: at.x, y: at.y });
+			this.drags.set(id, { kind: 'pan', x: at.x, y: at.y, startX: at.x, turned: false });
 		}
 	}
 
