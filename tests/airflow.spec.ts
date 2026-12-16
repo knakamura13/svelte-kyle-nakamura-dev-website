@@ -271,19 +271,25 @@ test.describe('the airflow page', () => {
 			const { min, max } = tiltLimits(model);
 			expect(min, `${model.name} stops short of the page's lowest aim`).toBeGreaterThan(LIMITS.tilt.min);
 			const setup = { ...blankSetup('studio'), devices: [{ ...made.device, tilt: LIMITS.tilt.min }] };
+			// A new hash on the same page would not reload it, and the Inspector would stay open from the last fan.
+			await page.goto('about:blank');
 			await page.goto(`/experiments/airflow${setupToHash(setup)}`);
 			await expect(page.locator('.airflow-figure figcaption')).toContainText(studio.name, { timeout: 15_000 });
 			await page.locator('[aria-controls="hud-inspector"]').click();
 			await page.locator('#hud-inspector [data-target="device:d1"]').click();
 			const aim = page.locator('#hud-inspector').getByRole('slider', { name: 'Aim' });
-			await expect(aim, `${model.name}: the link's aim stops at the lowest`).toHaveValue(String(min));
+			// The words come from the fan's own aim: a range input would show its min for any value below it.
+			const lowest = `${Math.abs(min)}° down`;
+			await expect(aim, `${model.name}: the link's aim stops at the lowest`).toHaveAttribute('aria-valuetext', lowest);
+			await expect(aim).toHaveValue(String(min));
 			await expect(aim).toHaveAttribute('min', String(min));
 			await expect(aim).toHaveAttribute('max', String(max));
 			await aim.focus();
 			await page.keyboard.press('ArrowDown');
-			await expect(aim, 'no lower from the keys').toHaveValue(String(min));
+			await expect(aim, 'no lower from the keys').toHaveAttribute('aria-valuetext', lowest);
 			await page.keyboard.press('End');
-			await expect(aim, 'and up to its highest').toHaveValue(String(max));
+			await expect(aim, 'and up to its highest').toHaveAttribute('aria-valuetext', `${max}° up`);
+			await expect(aim).toHaveValue(String(max));
 		}
 	});
 });
