@@ -117,8 +117,9 @@ for (const { plan, dt, step } of RANDOM) {
 }
 
 /**
- * The catalog's own purifiers, not the stand-in: the Airmega Mighty's outlet jet is about twice as fast as the stand-in's, and the
- * Levoit's is a ring. Every size, at any power, among fans, in any weather, changed mid-run, must stay finite too.
+ * The catalog's own purifiers, not the stand-in: their openings are bands, panels, rings and slots, and the fastest jet, the Levoit
+ * Eleva 500X's at 6.1 m/s, is 1.7 times the stand-in's 3.6 m/s. Every size, at any power, among fans, in any weather, changed
+ * mid-run, must stay finite too.
  */
 for (const { plan, dt, step } of RANDOM) {
 	test(`${plan.name}: random fans and the catalog's purifiers, at any power, keep the solver finite and divergence-free at a step of ${step}`, async () => {

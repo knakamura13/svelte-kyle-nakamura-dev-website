@@ -125,6 +125,40 @@ Source for every row: "Specifications" block on https://lasko.com/products/<hand
 Colours: each of the above is a single variant (Black, White, Black/Gray, Gray). Stratus 35" DC tower (page spec 35 x 11.4 x 9.3, weight 0.0 lb: blank) not used.
 Lasko 3D/AR: `media` of the 7 products above: no model or external_video; two (Rise 54", Stratus 35") carry a hosted `video` only.
 
+## COWAY, the two 3D models (read 2026-12-16, issue 96)
+`scripts/airflow-devices/coway.py` builds these. P: printed by the maker. E: an estimate read off a drawing or a photo.
+
+Sources:
+- the Mighty's manual, https://cdn.shopify.com/s/files/1/0351/1864/5383/files/9240281_AP-1512HH__Manual_US__25.11.13.pdf
+- the Airmega 400's manual, https://original.accentuate.io/4791712645255/1590201445072/Coway-Airmega-300-400-Series-Manual.pdf (its parts page was not read, because the file is over the fetch limit), and the 400S manual's parts page
+- the photos on https://cowaymega.com/products/mighty-ap-1512hh and https://cowaymega.com/products/airmega-400
+
+| Part | Airmega Mighty AP-1512HH | Airmega 400 (AP-2015F) |
+|---|---|---|
+| Size | 16.8 x 18.3 x 9.6 in W x H x D, manual p. 1 (P) | 22.8 x 14.8 x 14.8 in H x W x D, manual p. 26 (P) |
+| Body | A rounded slab. Corners about 1.2 in, a recessed base about 0.9 in tall (E) | A square tower on four dark flared legs about 0.105 m tall, under a dark top plate (E) |
+| Front | A silver ring 13.1 in across round a domed disc 9.2 in across. "coway AIRMEGA" at the disc's lower left (E, manual p. 8 and photos) | A perforated cover. The blue air-quality ring, 68 mm across, at 0.49 m. "coway AIRMEGA" at the top left (E) |
+| Inlets | A slot about 25 mm wide down the front end of each side, beside the cover, from about 0.05 to 0.38 m. A gap under the cover (E, the drawing on manual p. 8). No page says where air goes in | The hole fields of the front and back covers, 0.34 m wide from 0.125 to 0.455 m. Holes about 8 mm across at 18 mm pitch (E). The manual calls the two covers left and right (pp. 9 and 14). The photos show that the face with the logo is one of them |
+| Outlet | Louvres in a slot 0.33 by 0.09 m behind the control strip (P place, manual pp. 7 and 8, E size) | A round louvred grille 12 in across in the top (P place, manual p. 9, E size) |
+| Lamp | The round air-quality lamp at the right end of the control strip, blue while the air is clean (P, manual p. 10) | The blue ring on the front (E) |
+| Other parts | A control strip with the logo and five buttons. The handle in the top of the back. The sensor's cover on the side the manual calls the right (p. 12), seen from the front (P) | A handle recess in each solid side (P, 400S manual p. 9) |
+| Not found | The slots' and the outlet's sizes, and the louvres' angle | The buttons' layout, the handles' size, and the louvres' angle |
+
+## AIR KING, the four 3D models (read 2026-12-16, issue 96)
+`scripts/airflow-devices/airking.py` builds these.
+
+Sources:
+- each model's spec sheet, https://www.airkinglimited.com/wp-content/uploads/2020/09/9723spec1.pdf, 9119Spec1.pdf, 9126Spec1.pdf and 9155Spec1.pdf
+- its owner's manual in the same folder, 9723IO1.pdf, 9119IO1.pdf, 9126IO1.pdf and 91551.pdf
+- its product photo, https://www.airkinglimited.com/wp-content/uploads/2021/02/97231000.jpg, 91191000.jpg, 91261000.jpg and 91551000.jpg
+
+| Model | Printed by the maker | Estimated from the photos |
+|---|---|---|
+| 9723 box fan | 21.38 x 6.38 x 22.5 in. A light grey steel box with rounded corners and white plastic grilles. 5 white polypropylene blades 20 in across | About 8 rings and 24 spokes on each grille. A white hub cap about 4.75 in across with a black Air King badge. A ribbed knob near the top's right corner, seen from the front, and a bar handle in a recess beside it |
+| 9119 pedestal fan | 18 in blades. A base 20.25 in across. 37 to 53.75 in tall. A steel wire front grille and a plastic back grille. A speed dial on the back of the motor and an oscillation knob on top. The head tilts by hand | 5 slim grey-tinted blades: the manual's text says 3, and the photo and the spec sheet's drawing show 5. The tubes' sizes, the height nut's place, the motor's size and where the head pivots |
+| 9126 pedestal fan | 16 in blades. A base 18 in across. 36 to 52 in tall. 3 white paddle blades | The same estimates as the 9119 |
+| 9155 window fan | 26.5 x 8.25 x 22 in. The side panels slide out about 4 in each, to 34.5 in. A white styrene housing and 3 white blades 16 in across. One rotary switch sets the direction and the speed | A shroud bulging round a criss-cross wire grille about 17 in across. No source shows the back, so a plain wire grille is drawn |
+
 ## ENERGY STAR smoke CADR (maker-independent list), read 2026-12-15
 Source: ENERGY STAR Certified Room Air Cleaners V3.0 dataset, https://data.energystar.gov/resource/gaa3-swy6.json (dataset page updated 2026-12-13), filtered by brand. Fields: smoke_free_clean_air_delivery (cfm), dust, pm25_cadr, room_size_sq_ft.
 - Levoit: Core Mini LAP-C161-WUS smoke 34 (dust 39); Core 400S smoke 231 (dust 240), also LAP-C401S-WUSR 234; Core 600S LAP-C601S-WUS smoke 391 (dust 398); Eleva 300X LAP-C341S-WUSZ smoke 161; Eleva 500X LAP-C511S-WUS smoke 301 (dust 298), LAP-C541S-WUS 301; LAP-C311S-WUSR 175; LAP-B851S-WNA 85; LAP-C171-QUSR 34. Core 300, Core 300S, Vital 100S/200S, EverestAir, Vital Pet Pro: NOT in the dataset.

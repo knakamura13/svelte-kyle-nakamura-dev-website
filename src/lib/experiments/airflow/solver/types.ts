@@ -278,7 +278,7 @@ export function gridScaleDamping(dt: number) {
 /**
  * About how long a fan takes to change how hard it pushes, s: each step its push eases toward what its curve asks for at the flow it
  * is delivering, rather than jumping there. Read off the flow at the start of a step alone, a small, fast disk on fine cells overshoots
- * its curve: the Airmega Mighty's outlet, 0.14 m across at 7 m/s, takes most of its push on a few faces of 0.075 m cells, the next push
+ * its curve: a round outlet 0.14 m across at 7 m/s (the Airmega Mighty's before issue 96 gave it its louvred slot) takes most of its push on a few faces of 0.075 m cells, the next push
  * read off that overshoot overshoots the other way, and in a few steps the air is not a number. A fan running steadily pushes exactly
  * as its curve says, so delivered flows are unchanged, and a real fan takes a second or more to spin up. Both backends read this:
  * `cpu/forces.ts` and `gpu/shaders/flow.ts`.
