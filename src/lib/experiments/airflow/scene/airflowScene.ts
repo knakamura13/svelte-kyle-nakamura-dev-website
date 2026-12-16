@@ -423,6 +423,8 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 
 			// A device's ring and arrow lie round its feet.
 			devices.update(setup.devices, session.simTime, FLOOR_SYMBOLS, params.selected);
+			// The fans' blades turn as the streaks move, on the page's own clock, or stand where a film's time puts them.
+			devices.turnBlades(film && filmFrame ? { at: filmFrame.at } : params.clock.paused ? 0 : Math.min(real, 0.05));
 			editor.setHover(params.handle);
 			editor.update(setup.devices.find((d) => d.id === params.selected));
 			if (selection.update(dt, reduced)) moving = true;

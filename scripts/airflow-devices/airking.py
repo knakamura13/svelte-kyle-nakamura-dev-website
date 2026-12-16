@@ -261,7 +261,8 @@ def window9155():
     styrene housing whose front shroud bulges round a circular metal grille about 17" across, a close criss-cross mesh of wires
     over rings (the maker's photo); three white ABS blades 16" across (manual p. 1); one rotary switch on the motor cover in the
     grille's middle, which sets the direction and the speed (manual p. 3). The side panels slide out of the ends of the housing
-    to reach 34.5" (manual p. 3); they are drawn slid in. The back grille is in no source: a plain wire grille is drawn."""
+    to reach 34.5" (manual p. 3); they are drawn slid in. The back is the manual's exploded view (p. 4): a dished rear grille of
+    close radial wires round a plate a third of its width, and the motor mounted behind that plate."""
     W, D, H = 26.5 * IN, 8.25 * IN, 22 * IN
     hw, hd, hh = W / 2, D / 2, H / 2
     root = group("air-king-9155")
@@ -302,8 +303,15 @@ def window9155():
     # The motor cover in its middle, with the switch's dial ring round a small cap.
     lathe("ak9155_motor_cover", [(0.0, yg + 0.025), (0.035, yg + 0.024), (0.052, yg + 0.016), (0.056, yg + 0.004), (0.056, yg - 0.03)], [white], parent=root, at=(0, 0, hh))
     knob("ak9155_switch", (0, yg + 0.024, hh), 0.03, 0.012, [white], axis="y", grip=16, parent=root)
-    # The back grille: plain rings and spokes.
-    round_grille("ak9155_back_grille", Rg, -hd + 0.01, 0.0, 6, 32, 0.0025, [wire_m], parent=root, centre=(0.0, hh), rim=0.005)
+    # The back, as the manual's exploded view draws it (p. 4): a rear grille of close radial wires and a few rings, dished in toward
+    # the blades from its rim to a plate a third of its width, and the motor's can mounted behind the plate, inside the housing.
+    yr, dish, Rp = -hd + 0.012, 0.03, Rg / 3
+    round_grille("ak9155_back_grille", Rg, yr, dish, 4, 96, 0.0016, [wire_m], parent=root, centre=(0.0, hh), rim=0.005, hub=Rp)
+    yp = yr + dish
+    lathe("ak9155_motor_plate", [(0.0, yp + 0.002), (Rp - 0.006, yp + 0.002), (Rp, yp - 0.002), (Rp - 0.004, yp - 0.005), (0.0, yp - 0.005)], [white], parent=root, at=(0, 0, hh))
+    motor = material("ak9155_motor", 0x2E3033, 0.6, metal=0.3)
+    lathe("ak9155_motor", [(0.0, yp - 0.005), (0.05, yp - 0.005), (0.05, yp - 0.02), (0.047, yp - 0.024), (0.047, -hd + 0.018), (0.04, -hd + 0.008), (0.0, -hd + 0.006)],
+          [white, motor], parent=root, at=(0, 0, hh), mat_of=lambda i: 1 if i == 1 else 0)
     # The rotor, at the body's middle.
     rotor("fan-blades", 8 * IN, 3, 0.045, [blade, white], parent=root, pitch=28, chord=0.75, root=0.5, sweep=0.35, at=(0, 0.0, hh))
 

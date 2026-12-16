@@ -13,7 +13,7 @@ import {
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
 import { planById } from '../../src/lib/experiments/airflow/homes/plans';
 import { rasterizePlan } from '../../src/lib/experiments/airflow/homes/rasterize';
-import { DeviceMeshes } from '../../src/lib/experiments/airflow/scene/deviceMeshes';
+import { BLADE_TURNS, DeviceMeshes } from '../../src/lib/experiments/airflow/scene/deviceMeshes';
 import { windowSeat } from '../../src/lib/experiments/airflow/scene/deviceMath';
 import { Grid } from '../../src/lib/experiments/airflow/solver/grid';
 import { AIR } from '../../src/lib/experiments/airflow/solver/types';
@@ -244,6 +244,48 @@ test.describe('the set of stand-ins', () => {
 		expect(geometries.has('ConeGeometry')).toBe(false);
 		meshes.dispose();
 		expect(meshes.group.children).toHaveLength(0);
+	});
+
+	test('a fan’s blades turn on the page’s own clock, not the simulated one, so they never seem to stand still or run backward; a film sets them where its time puts them', () => {
+		// A five-bladed rotor, the most blades of any fan here, moves at most a third of the way to its next blade between two frames at
+		// 30 frames a second: further, and the eye reads it as crawling, still or turning back.
+		expect((BLADE_TURNS * 360) / 30, 'degrees a frame at full power and 30 frames a second').toBeLessThanOrEqual(360 / 5 / 3);
+		const meshes = new DeviceMeshes(models);
+		const rotor = () => meshes.group.getObjectByName('fan-blades')!.parent!;
+		const fan = placed('air-king-9723', { id: 'fan', power: 1 });
+		meshes.update([fan], 0);
+		meshes.update([fan], 100);
+		expect(rotor().rotation.z, 'a hundred simulated seconds turn nothing').toBe(0);
+		const frame = 1 / 60;
+		meshes.turnBlades(frame);
+		expect(rotor().rotation.z, 'a frame of the page’s time at full power').toBeCloseTo(BLADE_TURNS * 2 * Math.PI * frame, 12);
+		meshes.update([{ ...fan, power: 0.5 }], 100);
+		meshes.turnBlades(frame);
+		expect(rotor().rotation.z, 'and half as far at half power').toBeCloseTo(1.5 * BLADE_TURNS * 2 * Math.PI * frame, 12);
+		meshes.update([{ ...fan, power: 0 }], 100);
+		meshes.turnBlades(frame);
+		expect(rotor().rotation.z, 'a fan that is off stands still').toBeCloseTo(1.5 * BLADE_TURNS * 2 * Math.PI * frame, 12);
+		meshes.update([fan], 100);
+		meshes.turnBlades({ at: 0.1 });
+		const atFilm = rotor().rotation.z;
+		expect(atFilm, 'a film’s frame at 0.1 s').toBeCloseTo((BLADE_TURNS * 2 * Math.PI * 0.1) % (2 * Math.PI), 12);
+		const fresh = new DeviceMeshes(models);
+		fresh.update([fan], 0);
+		fresh.turnBlades({ at: 0.1 });
+		expect(fresh.group.getObjectByName('fan-blades')!.parent!.rotation.z, 'is the same frame drawn without the ones before it').toBe(atFilm);
+		// A pedestal fan is rebuilt for each new head height, as its height slider is dragged: its blades keep turning from where they were.
+		const pedestal = placed('air-king-9119', { id: 'pedestal', power: 1 });
+		const raised = new DeviceMeshes(models);
+		raised.update([pedestal], 0);
+		raised.turnBlades(0.1);
+		const turned = raised.group.getObjectByName('fan-blades')!.parent!.rotation.z;
+		raised.update([{ ...pedestal, height: pedestal.height + 0.01 }], 0);
+		expect(raised.group.getObjectByName('fan-blades')!.parent!.rotation.z, 'a new head height keeps the blades’ turn').toBe(turned);
+		raised.turnBlades(frame);
+		expect(raised.group.getObjectByName('fan-blades')!.parent!.rotation.z, 'and they turn on from there').toBeCloseTo(turned + BLADE_TURNS * 2 * Math.PI * frame, 12);
+		meshes.dispose();
+		fresh.dispose();
+		raised.dispose();
 	});
 });
 

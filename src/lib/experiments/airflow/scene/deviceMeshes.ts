@@ -50,10 +50,12 @@ const SYMBOL_INSET = 0.32;
 const DEGREES = Math.PI / 180;
 
 /**
- * How many turns a second a 3D model's blades make at full power. Far slower than a real fan's, which a screen at 60 frames a second
- * would show turning backward or standing still; this is the speed the eye reads as a fan that runs.
+ * How many turns a second a fan's blades make at full power, on the page's own clock. A real fan's make 13 to 24 (Air King's spec
+ * sheets, `docs/research/airflow/devices-and-particulates.md`), which no screen can show: at 60 frames a second the blades would seem
+ * to crawl, stand still or run backward, as the speed falls. Two turns a second moves a five-bladed rotor at most a third of the way
+ * to its next blade between two frames, down to 30 frames a second, so it reads as turning forward.
  */
-const BLADE_TURNS = 3;
+export const BLADE_TURNS = 2;
 
 /** How thick a pedestal fan's head is, m. The catalog's body size for a pedestal fan is the whole product, so its depth is no help here. */
 const PEDESTAL_HEAD = 0.14;
@@ -205,10 +207,10 @@ interface Item {
 	 */
 	look: Object3D[] | null;
 	glow: number;
-	/** A fan model's rotor, which turns while it runs, and how far it has turned, radians, at simulated time `spunAt`. */
+	/** A fan's rotor, which turns while it runs (`turnBlades`), how far it has turned, radians, and the power it runs at. */
 	blades: Object3D | null;
 	spin: number;
-	spunAt: number;
+	power: number;
 	/** A pedestal fan model's stem and arms, which turn with its sweep but do not tilt with its head. */
 	yoke: Group | null;
 	/** Where the device is, drawn round its feet: a ring that says whether it runs or is chosen, and an arrow the way it blows. */
@@ -262,12 +264,17 @@ export class DeviceMeshes {
 			present.add(device.id);
 			const shape = `${model.id}|${model.kind === 'pedestal-fan' ? device.height : 0}|${this.lookFor(model) ? 'look' : 'stand-in'}`;
 			let item = this.items.get(device.id);
+			// A device rebuilt for a new head height keeps how far its blades have turned, so dragging the height does not snap them.
+			let spin = 0;
 			if (item && item.shape !== shape) {
+				spin = item.spin;
 				this.drop(device.id);
 				item = undefined;
 			}
 			if (!item) {
-				item = this.build(device, model, shape, time);
+				item = this.build(device, model, shape);
+				item.spin = spin;
+				if (item.blades) item.blades.rotation.z = spin % (2 * Math.PI);
 				this.items.set(device.id, item);
 				this.group.add(item.group);
 			}
@@ -276,7 +283,23 @@ export class DeviceMeshes {
 		for (const id of [...this.items.keys()]) if (!present.has(id)) this.drop(id);
 	}
 
-	private build(device: DeviceState, model: DeviceModel, shape: string, time: number): Item {
+	/**
+	 * Turns each running fan's rotor by `by` seconds of the page's own time, at `BLADE_TURNS` a second at full power. It follows the
+	 * page's clock and not the simulated one, which runs at five or twenty times real time and would turn a rotor so far between two
+	 * frames that it would seem to stand still or run backward. A film gives `{ at }` instead, its own seconds since it began, and each
+	 * rotor stands where that time puts it, so a frame comes out the same whether or not the frames before it were drawn.
+	 */
+	turnBlades(by: number | { at: number }) {
+		for (const item of this.items.values()) {
+			if (!item.blades) continue;
+			const turns = BLADE_TURNS * item.power * 2 * Math.PI;
+			item.spin = typeof by === 'number' ? item.spin + by * turns : by.at * turns;
+			// A turn about +z, the axis out of the fan's back, is clockwise seen from the front.
+			item.blades.rotation.z = item.spin % (2 * Math.PI);
+		}
+	}
+
+	private build(device: DeviceState, model: DeviceModel, shape: string): Item {
 		const group = new Group();
 		group.userData.deviceId = device.id;
 		const head = new Group();
@@ -389,8 +412,12 @@ export class DeviceMeshes {
 			face = new Mesh(new CylinderGeometry(model.diameter / 2, model.diameter / 2, 0.012, 32), clay(FACE_ON));
 			face.name = 'fan-blades';
 			face.rotation.x = Math.PI / 2;
-			face.position.z = -(front + 0.004);
-			head.add(face);
+			// The disc turns about the airflow as a model's rotor does, which leaves it looking the same.
+			const rotor = new Group();
+			rotor.position.z = -(front + 0.004);
+			rotor.add(face);
+			head.add(rotor);
+			blades = rotor;
 		}
 
 		// The symbol: a ring round the device with a white halo, and an arrow that points the way it blows.
@@ -434,7 +461,7 @@ export class DeviceMeshes {
 			glow,
 			blades,
 			spin: 0,
-			spunAt: time,
+			power: 0,
 			yoke,
 			rise,
 			symbol,
@@ -484,15 +511,7 @@ export class DeviceMeshes {
 			item.arrow.visible = on;
 		}
 		item.face?.material.color.set(on ? FACE_ON : FACE_OFF);
-		if (item.blades) {
-			// The rotor turns at a speed that follows the power, clockwise seen from the front, as the fan's simulated time runs; a step back
-			// in time (a new run) or a long jump turns it no further.
-			const step = time - item.spunAt;
-			// A turn about +z, the way the air leaves the back, is clockwise seen from the front.
-			if (on && step > 0 && step < 1) item.spin += step * BLADE_TURNS * device.power * 2 * Math.PI;
-			item.spunAt = time;
-			item.blades.rotation.z = item.spin % (2 * Math.PI);
-		}
+		item.power = on ? device.power : 0;
 		if (item.look) {
 			// A 3D model's display lights as the real one does, in its own colours.
 			if (item.lamp) item.lamp.material.emissiveIntensity = on ? item.glow : 0;
