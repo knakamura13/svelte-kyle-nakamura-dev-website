@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { Box3, Vector3, type CylinderGeometry, type Mesh, type MeshStandardMaterial, type Object3D } from 'three';
 import { DEVICE_MODELS, FAN_MODELS, PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
-import { aimVector, headPosition, oscillatedYaw } from '../../src/lib/experiments/airflow/devices/model';
+import { aimVector, headPosition, oscillatedYaw, rotorPosition } from '../../src/lib/experiments/airflow/devices/model';
 import { newDevice } from '../../src/lib/experiments/airflow/devices/placement';
 import { deviceInputs } from '../../src/lib/experiments/airflow/devices/solver';
 import {
@@ -65,6 +65,37 @@ test.describe('a fan stand-in', () => {
 			close(meshes.headPose(device.id)!.forward.toArray(), aimVector(oscillatedYaw(device, time), 0));
 		}
 		expect(oscillatedYaw(device, 2), 'a quarter period is the widest swing').toBeCloseTo(180 + 40, 6);
+		meshes.dispose();
+	});
+
+	test('a pedestal fan blows from its blades, which turn in front of the point its head turns about, wherever its aim and sweep carry them', () => {
+		const raster = rasterizePlan(plan, 0.05, { furniture: false });
+		const { h, sx, sxy } = new Grid(raster.spec);
+		const centreOf = (cell: number) => [((cell % sx) + 0.5) * h, (Math.floor((cell % sxy) / sx) + 0.5) * h, (Math.floor(cell / sxy) + 0.5) * h];
+		const meshes = new DeviceMeshes(models);
+		for (const model of FAN_MODELS.filter((m) => m.kind === 'pedestal-fan')) {
+			expect(model.rotorAhead, `${model.name} says where its blades turn`).toBeGreaterThan(0);
+			for (const [tilt, time] of [[0, 0], [-15, 2], [30, 5.5]]) {
+				const device = placed(model.id, { yaw: 120, tilt, oscillation: { on: true, sweep: 80, period: 8 } });
+				const aim = aimVector(oscillatedYaw(device, time), tilt);
+				const rotor = rotorPosition(model, device, aim);
+				const head = headPosition(model, device);
+				close(rotor, [0, 1, 2].map((a) => head[a] + aim[a] * model.rotorAhead!));
+				// The solver's disk is centred there: the weighted middle of its cells is within a quarter of a cell of it.
+				const disk = deviceInputs({ devices: [device], models, raster, fluid: AIR, time }).fans[0];
+				const middle = [0, 0, 0];
+				let total = 0;
+				disk.cells.forEach((cell, n) => {
+					total += disk.cellWeight[n];
+					centreOf(cell).forEach((v, a) => (middle[a] += v * disk.cellWeight[n]));
+				});
+				for (let a = 0; a < 3; a++) expect(Math.abs(middle[a] / total - rotor[a]), `${model.name} aimed ${tilt}°: the disk's middle on axis ${a}`).toBeLessThan(h / 4);
+				// And the blades are drawn there, on the stand-in's face 4 mm in front.
+				meshes.update([device], time);
+				const blades = meshes.group.getObjectByName('fan-blades')!.getWorldPosition(new Vector3());
+				close(blades.toArray(), [0, 1, 2].map((a) => rotor[a] + aim[a] * 0.004), 4);
+			}
+		}
 		meshes.dispose();
 	});
 

@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, statSync } from 'node:fs';
 import { DEVICE_MODELS, FAN_MODELS, PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
+import { tiltLimits } from '../../src/lib/experiments/airflow/devices/model';
 import { outletDirection, samples } from '../../src/lib/experiments/airflow/devices/openings';
 import { glbNodes, glbPart, hits, type GlbNode } from './glbMesh';
 import type { Opening, PurifierModel } from '../../src/lib/experiments/airflow/devices/types';
@@ -213,8 +214,7 @@ test.describe('each fan model turns its blades where the solver blows', () => {
 				// The rotor turns on the head's axis, in front of the point the head turns about.
 				const off = blades!.origin.map((v, a) => v - head!.origin[a]);
 				expect(Math.hypot(off[0], off[1]), 'the rotor on the head’s axis').toBeLessThan(5 * MM);
-				expect(off[2], 'in front of the pivot').toBeLessThan(0);
-				expect(off[2], 'by less than 20 cm').toBeGreaterThan(-0.2);
+				expect(Math.abs(-off[2] - (model.rotorAhead ?? 0)), `in front of the pivot by the catalog's rotorAhead (drawn ${(-off[2]).toFixed(4)} m)`).toBeLessThan(5 * MM);
 				// The base stands on the floor, as wide as the catalog's body.
 				const foot = union(under(nodes, 'fan-base'));
 				expect(foot.min[1], 'on the floor').toBeCloseTo(0, 3);
@@ -241,5 +241,100 @@ test.describe('each fan model turns its blades where the solver blows', () => {
 				const want = [0, height / 2, 0];
 				for (let a = 0; a < 3; a++) expect(Math.abs(blades!.origin[a] - want[a]), `the rotor at the body's middle on axis ${'xyz'[a]}`).toBeLessThan(5 * MM);
 			}
+		});
+});
+
+/**
+ * A pedestal fan's head turns about a point on its pole, so aimed down far enough its back would pass through the pole. Aimed up far enough, the
+ * back of its motor would swing down onto its neck. The catalog's `tiltRange` stops it short of both. These turn the model's head,
+ * and its blades through a whole turn, to every aim `tiltLimits` allows, at the lowest and the highest head, as `scene/deviceMeshes.ts` poses them. Every vertex stays 2 mm clear of the parts
+ * that do not tilt: the neck, the collar, the tubes, the height nut and the base. The neck runs up into the motor's barrel, which
+ * is the joint, so that one part of the head may meet the neck and nothing else.
+ */
+test.describe('a pedestal fan’s head clears its pole at every aim it allows', () => {
+	type V = [number, number, number];
+	/** The names of `name` and every node under it. */
+	const namesUnder = (nodes: Map<string, GlbNode>, name: string) =>
+		[...nodes.keys()].filter((n) => {
+			let p: string | null = n;
+			while (p && p !== name) p = nodes.get(p)!.parent;
+			return p === name;
+		});
+	/** A part's vertices in the model's frame: glTF keeps them in the node's own frame, and a device model's nodes are only moved. */
+	const vertices = async (file: string, nodes: Map<string, GlbNode>, name: string): Promise<V[]> => {
+		const origin = nodes.get(name)!.origin;
+		return (await glbPart(file, name)).positions.map(([x, y, z]) => [x + origin[0], y + origin[1], z + origin[2]] as V);
+	};
+	const BIN = 0.005;
+	const CLEAR = 0.002;
+	/** The parts that stay upright, as a column round the pole's axis: the widest any of them reaches in each 5 mm of height. */
+	const column = (points: V[]) => {
+		const widest = new Map<number, number>();
+		for (const [x, y, z] of points) {
+			const bin = Math.floor(y / BIN);
+			widest.set(bin, Math.max(widest.get(bin) ?? 0, Math.hypot(x, z)));
+		}
+		// A point between two bins is held to the wider of them.
+		return (x: number, y: number, z: number) => {
+			const bin = Math.floor(y / BIN);
+			const r = Math.max(widest.get(bin) ?? -1, widest.get(bin - 1) ?? -1, widest.get(bin + 1) ?? -1);
+			return r >= 0 && Math.hypot(x, z) < r + CLEAR;
+		};
+	};
+
+	for (const model of FAN_MODELS.filter((m) => m.kind === 'pedestal-fan' && m.look))
+		test(model.name, async () => {
+			const file = `${ROOT}/${model.look}.glb`;
+			const nodes = glbNodes(file);
+			const meshes = (names: string[]) => names.filter((n) => nodes.get(n)!.bounds);
+			const points = async (names: string[]) => (await Promise.all(meshes(names).map((n) => vertices(file, nodes, n)))).flat();
+			const pivot = nodes.get('fan-head')!.origin;
+			const yoke = meshes(namesUnder(nodes, 'fan-yoke'));
+			const rotor = namesUnder(nodes, 'fan-blades');
+			const head = meshes(namesUnder(nodes, 'fan-head')).filter((n) => !yoke.includes(n) && !rotor.includes(n));
+			// The head part the neck's top runs up into: the one whose bounds hold the yoke's highest point on the axis.
+			const top = Math.max(...yoke.map((n) => nodes.get(n)!.bounds!.max[1]));
+			const joint = head.filter((n) => {
+				const { min, max } = nodes.get(n)!.bounds!;
+				return min[0] <= 0 && max[0] >= 0 && min[2] <= 0 && max[2] >= 0 && min[1] <= top && max[1] >= top;
+			});
+			expect(joint.length, `one head part takes the neck's top (${joint.join(', ')})`).toBe(1);
+			const parts = await Promise.all(head.map(async (n) => ({ name: n, points: await vertices(file, nodes, n) })));
+			// The blades at every 5 degrees of a turn, round their own axis: glTF z through their origin.
+			const hub = nodes.get('fan-blades')!.origin;
+			const blades = await points(rotor);
+			const spun: V[] = [];
+			for (let step = 0; step < 72; step++) {
+				const [c, s] = [Math.cos((step * Math.PI) / 36), Math.sin((step * Math.PI) / 36)];
+				for (const [x, y, z] of blades) spun.push([hub[0] + (x - hub[0]) * c - (y - hub[1]) * s, hub[1] + (x - hub[0]) * s + (y - hub[1]) * c, z]);
+			}
+			parts.push({ name: 'the turning blades', points: spun });
+			const still = await points(namesUnder(nodes, 'fan-base'));
+			const sliding = [...(await points(namesUnder(nodes, 'fan-pole'))), ...(await points(yoke))];
+			// The neck itself: the yoke's part that reaches up into the joint.
+			const neck = yoke.filter((n) => nodes.get(n)!.bounds!.max[1] === top);
+			const neckless = [...(await points(namesUnder(nodes, 'fan-pole'))), ...(await points(yoke.filter((n) => !neck.includes(n))))];
+
+			const { min, max } = tiltLimits(model);
+			const meets: string[] = [];
+			for (const height of model.heightRange!) {
+				// The head, the yoke and the inner tube rise with the height. The base, the outer tube and the nut stay on the floor.
+				const rise = height - pivot[1];
+				const up = (list: V[]) => list.map(([x, y, z]) => [x, y + rise, z] as V);
+				const upright = column([...still, ...up(sliding)]);
+				const uprightButNeck = column([...still, ...up(neckless)]);
+				for (let tilt = Math.ceil(min); tilt <= max; tilt++) {
+					const [c, s] = [Math.cos((tilt * Math.PI) / 180), Math.sin((tilt * Math.PI) / 180)];
+					for (const part of parts) {
+						const inside = joint.includes(part.name) ? uprightButNeck : upright;
+						const met = part.points.some(([x, y, z]) => {
+							const [dy, dz] = [y - pivot[1], z - pivot[2]];
+							return inside(x, pivot[1] + rise + dy * c - dz * s, pivot[2] + dy * s + dz * c);
+						});
+						if (met) meets.push(`head at ${height.toFixed(3)} m, aimed ${tilt}°: ${part.name}`);
+					}
+				}
+			}
+			expect(meets.slice(0, 16), `${meets.length} poses where the head meets an upright part`).toEqual([]);
 		});
 });

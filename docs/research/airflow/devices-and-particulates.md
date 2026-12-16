@@ -322,6 +322,11 @@ Other values printed on the two pedestal sheets (new in this pass):
 
 **Derived for the catalog (not published):** the sheets give the pedestal fan's overall height, but `FanModel.heightRange` is the height of the head's centre. The catalog takes the centre as half the head's width below the top: 9119, 37 − 10.125 = 26.875" to 53.75 − 10.125 = 43.625" (0.683 to 1.108 m); 9126, 36 − 9 = 27" to 52 − 9 = 43" (0.686 to 1.092 m). This assumes that the printed width (20.25" or 18") is the head's guard and that the guard's top is the fan's top. Neither sheet says so.
 
+**Derived from the 3D models (not published):** neither sheet nor either manual says where the head pivots or how far it tilts.
+- `FanModel.rotorAhead` puts the blades 13 cm (9119) and 12 cm (9126) in front of the point the head turns about. There the models' back grilles clear the neck and the collar, and the solver blows from the blades (`rotorPosition` in `devices/model.ts`).
+- `FanModel.tiltRange` stops the aim where the model's head would meet its pole or its neck, rounded in to 5°. The 9119 aims from −15° to 35°, and the 9126 from −15° to 45°.
+- `tests/solver/deviceLooks.spec.ts` turns each model's head through its range at the lowest and the highest head. Each head first meets its pole at −19°. Aimed up, the 9119's motor first meets its neck at 41°, and the 9126's at 49°.
+
 **Not published, left to code defaults:** a window fan's shut-off pressure. The 9155 entry has no `shutoff`, so `devices/solver.ts` uses its default of 25 Pa, which is not sourced (see section 5).
 
 ### Twin-blade window fan: not confirmed

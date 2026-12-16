@@ -248,11 +248,11 @@ def pedestal(p):
 # photo and the sheet's drawing show (the manual's text says three paddles). Tube sizes, the nut's height, the motor and where the
 # head pivots are estimates from the photos.
 PEDESTAL_9119 = dict(id="air-king-9119", base=20.25 * IN, diameter=18 * IN, blades=5, blade_colour=0xC9CDD0, hub=0.04, pitch=26, chord=0.62, root=0.42, sweep=0.45,
-                     outer=0.0145, inner=0.0115, outer_top=0.50, inner_length=0.52, drop=0.13, pivot_back=0.075, front_bulge=0.05, back_bulge=0.06,
+                     outer=0.0145, inner=0.0115, outer_top=0.50, inner_length=0.52, drop=0.13, pivot_back=0.13, front_bulge=0.05, back_bulge=0.06,
                      front_rings=10, front_spokes=56, motor=0.068, show_height=(45.4 - 20.25 / 2) * IN)
 # 9126, 16": base 18" across, 36" to 52". Three wide white paddles with a round white badge on the hub (manual p. 1; the photo).
 PEDESTAL_9126 = dict(id="air-king-9126", base=18 * IN, diameter=16 * IN, blades=3, blade_colour=0xF2F2EE, hub=0.038, pitch=28, chord=0.78, root=0.5, sweep=0.3,
-                     outer=0.0135, inner=0.0105, outer_top=0.49, inner_length=0.53, drop=0.12, pivot_back=0.07, front_bulge=0.045, back_bulge=0.055,
+                     outer=0.0135, inner=0.0105, outer_top=0.49, inner_length=0.53, drop=0.12, pivot_back=0.12, front_bulge=0.045, back_bulge=0.055,
                      front_rings=12, front_spokes=48, motor=0.064, show_height=(44 - 18 / 2) * IN)
 
 

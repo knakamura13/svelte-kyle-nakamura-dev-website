@@ -395,7 +395,9 @@ export class DeviceMeshes {
 			let front = depth / 2;
 			if (model.kind === 'pedestal-fan') {
 				rise = device.height;
-				front = PEDESTAL_HEAD / 2;
+				// The blades turn `rotorAhead` in front of the point the head turns about, where the solver blows, and the drum stands behind them.
+				const ahead = model.rotorAhead ?? PEDESTAL_HEAD / 2;
+				front = ahead;
 				const base = new Mesh(new CylinderGeometry(0.2, 0.22, 0.035, 28), body);
 				base.position.y = 0.0175;
 				const pole = new Mesh(new CylinderGeometry(0.018, 0.018, Math.max(0.1, device.height), 10), body);
@@ -404,6 +406,7 @@ export class DeviceMeshes {
 				// The head is a short drum whose axis is the airflow: the cylinder's own axis turned to lie along local z.
 				const drum = new Mesh(new CylinderGeometry(model.diameter / 2 + 0.02, model.diameter / 2 + 0.02, PEDESTAL_HEAD, 32), body);
 				drum.rotation.x = Math.PI / 2;
+				drum.position.z = PEDESTAL_HEAD / 2 - ahead;
 				head.add(drum);
 			} else {
 				// A box fan, or a window fan, a box of the model's real size with its blades on the front.

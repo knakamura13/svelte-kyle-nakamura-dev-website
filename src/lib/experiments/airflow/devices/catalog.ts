@@ -33,7 +33,9 @@ const airKing9723: FanModel = {
 /**
  * Air King 9119, 18" Oscillating Pedestal Fan. The sheet gives the fan's overall height, "Telescoping from 37" to
  * 53.75"", and its base's diameter, 20.25". The head's centre is taken as half of 20.25" below the top, about the grille's
- * radius (the 3D model's grille is 19.4" across): derived, not published.
+ * radius (the 3D model's grille is 19.4" across): derived, not published. No source gives how far the head tilts or where it
+ * pivots. The blades are taken as 13 cm in front of the pivot, and the aim stops where the 3D model's head would meet its pole
+ * or its neck, rounded in to 5 degrees: `tests/solver/deviceLooks.spec.ts` finds -19 and 41.
  */
 const airKing9119: FanModel = {
 	id: 'air-king-9119',
@@ -44,11 +46,16 @@ const airKing9119: FanModel = {
 	flow: { low: 1380 * CFM, medium: 1680 * CFM, high: 1950 * CFM },
 	heightRange: [(37 - 20.25 / 2) * IN, (53.75 - 20.25 / 2) * IN],
 	maxSweep: 90,
+	rotorAhead: 0.13,
+	tiltRange: [-15, 35],
 	look: 'air-king-9119',
 	source: 'Air King 9119 18" Oscillating Pedestal Fan, spec sheet "Updated 3-23", https://www.airkinglimited.com/wp-content/uploads/2020/09/9119Spec1.pdf (read 2026-10-09)'
 };
 
-/** Air King 9126, 16" Oscillating Pedestal Fan: overall height "Telescoping from 36" to 52"", base 18" across, head centre derived as for the 9119. */
+/**
+ * Air King 9126, 16" Oscillating Pedestal Fan: overall height "Telescoping from 36" to 52"", base 18" across, head centre derived as
+ * for the 9119. The blades are taken as 12 cm in front of the pivot, and the aim stops as for the 9119: the test finds -19 and 49.
+ */
 const airKing9126: FanModel = {
 	id: 'air-king-9126',
 	name: 'Air King 9126 16″ pedestal fan',
@@ -58,6 +65,8 @@ const airKing9126: FanModel = {
 	flow: { low: 1220 * CFM, medium: 1420 * CFM, high: 1580 * CFM },
 	heightRange: [(36 - 18 / 2) * IN, (52 - 18 / 2) * IN],
 	maxSweep: 90,
+	rotorAhead: 0.12,
+	tiltRange: [-15, 45],
 	look: 'air-king-9126',
 	source: 'Air King 9126 16" Oscillating Pedestal Fan, spec sheet "Updated 3-23", https://www.airkinglimited.com/wp-content/uploads/2020/09/9126Spec1.pdf (read 2026-10-09)'
 };

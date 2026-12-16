@@ -3,7 +3,7 @@ import { pushedFaces, rasterizeFan } from '../solver/fan';
 import { Grid, type SideIndex } from '../solver/grid';
 import type { FanDisk, FluidProperties, Sink } from '../solver/types';
 import type { DeviceState } from '../state';
-import { aimVector, fanFlow, headPosition, oscillatedYaw, purifierCadr } from './model';
+import { aimVector, fanFlow, oscillatedYaw, purifierCadr, rotorPosition } from './model';
 import { outletDirection, samples, toWorld } from './openings';
 import type { DeviceModel, PurifierModel } from './types';
 
@@ -88,9 +88,10 @@ export function deviceInputs(args: { devices: DeviceState[]; models: ReadonlyMap
 		} else {
 			const area = (Math.PI * model.diameter ** 2) / 4;
 			const flow = fanFlow(model, device.power);
+			const normal = aimVector(oscillatedYaw(device, time), device.tilt);
 			const disk = rasterizeFan(grid, raster.geometry, {
-				center: headPosition(model, device),
-				normal: aimVector(oscillatedYaw(device, time), device.tilt),
+				center: rotorPosition(model, device, normal),
+				normal,
 				radius: model.diameter / 2,
 				thickness: DISK_THICKNESS,
 				...curve(flow, area, fluid.rho)

@@ -1,4 +1,4 @@
-import type { DeviceState } from '../state';
+import { LIMITS, type DeviceState } from '../state';
 import type { DeviceModel, FanModel, PurifierModel } from './types';
 
 /** The marks on the power slider: Low, Medium and High (and Sleep, for a purifier) sit at these positions. */
@@ -74,8 +74,27 @@ export function aimVector(yaw: number, tilt: number): [number, number, number] {
 	return [Math.sin(heading) * Math.cos(climb), Math.sin(climb), -Math.cos(heading) * Math.cos(climb)];
 }
 
-/** Where the airflow starts: the centre of the fan's disk. A pedestal fan's head is at its set height; a box fan stands on its base, its centre half its height up. */
+/**
+ * The point a fan's head turns about, which its handles ride round. A pedestal fan's is on its pole, at its set height. A box fan
+ * stands on its base, and its point is its body's middle, half its height up.
+ */
 export function headPosition(model: DeviceModel, device: DeviceState): [number, number, number] {
 	if (model.kind === 'pedestal-fan') return [device.x, device.y + device.height, device.z];
 	return [device.x, device.y + model.body.height / 2, device.z];
+}
+
+/**
+ * Where the airflow starts: the centre of the disk the fan's blades turn in. A pedestal fan's blades are `rotorAhead` in front of
+ * the point its head turns about, along `aim`. Every other fan's are at `headPosition`.
+ */
+export function rotorPosition(model: DeviceModel, device: DeviceState, aim: [number, number, number]): [number, number, number] {
+	const [x, y, z] = headPosition(model, device);
+	const ahead = model.kind === 'pedestal-fan' ? (model.rotorAhead ?? 0) : 0;
+	return [x + aim[0] * ahead, y + aim[1] * ahead, z + aim[2] * ahead];
+}
+
+/** The aims a fan allows, degrees up (negative is down): `LIMITS.tilt`, narrowed to a pedestal fan's `tiltRange`, beyond which its head would meet its pole. */
+export function tiltLimits(model: DeviceModel | undefined): { min: number; max: number } {
+	const range = model?.kind === 'pedestal-fan' ? model.tiltRange : undefined;
+	return { min: Math.max(LIMITS.tilt.min, range?.[0] ?? -Infinity), max: Math.min(LIMITS.tilt.max, range?.[1] ?? Infinity) };
 }
