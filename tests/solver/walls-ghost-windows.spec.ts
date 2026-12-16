@@ -5,7 +5,8 @@ import { farDistance, homeView, pose } from '../../src/lib/experiments/airflow/s
 import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
 import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
 import type { WallMode } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
-import { PerspectiveCamera } from 'three';
+import { Camera, PerspectiveCamera, Scene } from 'three';
+import { Lighting } from '../../src/lib/experiments/airflow/scene/look/lighting';
 import { Selection, openingBox, pickTarget, type PickScene, type Vec3 } from '../../src/lib/experiments/airflow/scene/selection';
 import type { Target } from '../../src/lib/experiments/airflow/state';
 
@@ -13,6 +14,10 @@ import type { Target } from '../../src/lib/experiments/airflow/state';
  * In the cutaway, every wall the camera's view cuts drops out of sight, outside or inside, and its windows stand whole in see-through
  * white where the wall was, so every window still shows where it is. Walls up and walls down keep no ghosts.
  */
+
+/** The view's camera draws a mesh: it is visible and on the view's layer. */
+const VIEW = new Camera();
+const drawnByView = (mesh: Mesh) => mesh.visible && mesh.layers.test(VIEW.layers);
 
 /** The One-bedroom from its own view (heading 32°), whose near west and south walls and some inside walls the cutaway cuts. */
 function oneBedroom(mode: WallMode) {
@@ -27,7 +32,7 @@ function oneBedroom(mode: WallMode) {
 		const found: Mesh[] = [];
 		home.walls.group.traverse((object) => {
 			const mesh = object as Mesh;
-			if (mesh.isMesh && mesh.visible && (mesh.material as MeshStandardMaterial).opacity === 0.42) found.push(mesh);
+			if (mesh.isMesh && drawnByView(mesh) && (mesh.material as MeshStandardMaterial).opacity === 0.42) found.push(mesh);
 		});
 		return found;
 	};
@@ -85,7 +90,7 @@ test('a door in a hidden wall is not drawn, and a click on its doorway does not 
 			let drawn = 0;
 			walls.group.traverse((object) => {
 				const mesh = object as Mesh;
-				if (mesh.isMesh && mesh.visible && mesh.userData.opening === opening.id) drawn++;
+				if (mesh.isMesh && drawnByView(mesh) && mesh.userData.opening === opening.id) drawn++;
 			});
 			expect(drawn, `${id} ${opening.id}: nothing of it is drawn`).toBe(0);
 			const box = openingBox(plan, opening, 0);
@@ -98,26 +103,35 @@ test('a door in a hidden wall is not drawn, and a click on its doorway does not 
 	expect(hidden, 'the views hide some doors').toBeGreaterThan(5);
 });
 
-test('the shadow map is redrawn on every frame a wall’s pieces appear or disappear, so the light does not depend on timing', () => {
+test('a hidden wall still casts the shadow of the wall as built, so hiding walls never changes the shadow map', () => {
 	const { home, look } = ownView('one-bedroom');
+	const sun = new Lighting(new Scene()).sun.shadow.camera;
 	const casters = () => {
-		const shown: boolean[] = [];
+		let all = 0;
+		let cast = 0;
 		home.walls.group.traverse((object) => {
 			const mesh = object as Mesh;
-			if (mesh.isMesh && mesh.castShadow) shown.push(mesh.visible);
+			if (!mesh.isMesh || !mesh.castShadow) return;
+			all++;
+			if (mesh.visible && mesh.layers.test(sun.layers)) cast++;
 		});
-		return shown.join();
+		return { all, cast };
 	};
 	home.update(look, 'up', 0, true);
 	home.takeShadowChange();
-	let drawn = casters();
-	for (const mode of ['cutaway', 'up', 'cutaway'] as const)
+	let hidden = 0;
+	for (const mode of ['cutaway', 'up', 'down', 'cutaway'] as const)
 		for (let frame = 0; frame < 120; frame++) {
 			home.update(look, mode, 1 / 60, false);
-			const now = casters();
-			if (home.takeShadowChange()) drawn = now;
-			expect(drawn, `${mode}, frame ${frame}: the shadow map holds what is drawn`).toBe(now);
+			const { all, cast } = casters();
+			expect(cast, `${mode}, frame ${frame}: every wall piece casts its shadow`).toBe(all);
+			expect(home.takeShadowChange(), `${mode}, frame ${frame}: the shadow map is still good`).toBe(false);
+			home.walls.group.traverse((object) => {
+				const mesh = object as Mesh;
+				if (mesh.isMesh && mesh.castShadow && !drawnByView(mesh)) hidden++;
+			});
 		}
+	expect(hidden, 'the cutaway put some wall pieces out of sight').toBeGreaterThan(0);
 });
 
 test('a door chosen or hovered when its wall is hidden stays chosen, but its menu in the view closes, its hover is forgotten, and no outline floats over the bare floor', () => {

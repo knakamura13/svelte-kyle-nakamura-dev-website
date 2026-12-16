@@ -1,7 +1,7 @@
 import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, type Material, type MeshStandardMaterial, type Object3D } from 'three';
 import { roomAt } from '../../homes/rooms';
 import type { HomePlan, OpeningSpec } from '../../homes/types';
-import { CutBoxes, applyCut, uncutShadow, type CutData, type Face } from '../look/boxes';
+import { CutBoxes, SHADOW_ONLY, applyCut, uncutShadow, type CutData, type Face } from '../look/boxes';
 import { WALL_COLORS, paintFor, type Materials } from '../look/materials';
 import { EXTERIOR_WALL, doorSwing, frameLayouts, frameSpan, openingPanels, panelBottom, wallBox, wallPieces, wallPoint, wallRuns, type Panel, type Span, type WallRun } from '../wallPieces';
 import type { WallLine } from './cutaway';
@@ -45,7 +45,7 @@ interface CutMesh {
 
 /** A hidden wall's windows: their white at this opacity, so the windows float where the wall was without hiding the room. */
 const GHOST_OPACITY = 0.42;
-/** Below this height, m, a wall's pieces are out of sight: they are not drawn. */
+/** Below this height, m, a wall's pieces are out of sight: they are not drawn, but still cast their shadow (`SHADOW_ONLY`). */
 const GONE = 0.005;
 
 /** A sash, panel or leaf that moves. */
@@ -88,8 +88,8 @@ const sideFaces = (run: WallRun): { plus: Face; minus: Face } => (run.axis === '
  * The walls of a Home, as The Sims draws them: painted plaster inside, each Room's walls in its own colour, white skirting at the
  * floor, lap siding outside over a white base board, white frames with sills, glazed sashes and panels, and doors with panels and
  * brass handles that swing on their hinges. Each wall stands at a height of its own (the cutaway's), eased up and down: the walls
- * are cut by moving their vertices, so a cut wall has a real top face (the darker cap colour), its shadow is the cut wall's
- * shadow, and nothing needs a special shader. Positions are the solver's (x east, y up, z south, metres).
+ * are cut by moving their vertices, so a cut wall has a real top face (the darker cap colour). Every wall casts the shadow of the
+ * wall as built, cut or out of sight (`uncutShadow`, `SHADOW_ONLY`), so the light in a room does not depend on the camera. Positions are the solver's (x east, y up, z south, metres).
  */
 export class WallsView {
 	readonly group = new Group();
@@ -438,10 +438,7 @@ export class WallsView {
 				this.standing = null;
 			}
 			if (Math.abs(view.height - view.applied) > 0.0005 || (view.height === view.goal && view.applied !== view.goal) || view.ghost !== view.appliedGhost) {
-				if (view.ghost !== view.appliedGhost) {
-					view.appliedGhost = view.ghost;
-					this.shadowsChanged = true;
-				}
+				view.appliedGhost = view.ghost;
 				view.applied = view.height;
 				for (const mesh of view.meshes) this.cutMesh(view, mesh, view.height);
 				this.cutParts(view, view.height);
@@ -467,11 +464,12 @@ export class WallsView {
 		this.show(mesh.mesh, ghost || height > GONE);
 	}
 
-	/** Shows or hides a mesh, and marks the shadow map stale when that changes: a hidden mesh casts no shadow. */
-	private show(mesh: Mesh, visible: boolean) {
-		if (mesh.visible === visible) return;
-		mesh.visible = visible;
-		this.shadowsChanged = true;
+	/**
+	 * Draws a mesh, or puts it out of sight on the `SHADOW_ONLY` layer, where it still casts its shadow as built. So the shadow map
+	 * does not change as walls hide and show.
+	 */
+	private show(mesh: Mesh, drawn: boolean) {
+		mesh.layers.set(drawn ? 0 : SHADOW_ONLY);
 	}
 
 	private ghostFor(material: Material): Material {

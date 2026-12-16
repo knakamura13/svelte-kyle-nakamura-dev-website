@@ -101,6 +101,12 @@ export class CutBoxes {
 }
 
 /**
+ * The layer a cut mesh goes to when it is out of sight: the sun's shadow camera sees it and the view's camera does not, so it still
+ * shades its room as built (`uncutShadow`).
+ */
+export const SHADOW_ONLY = 1;
+
+/**
  * The material a cut mesh casts the sun's shadow with: its vertices where they were built (`basePosition`), not where the cut moved
  * them. A wall dropped by the cutaway still shades the room as the standing wall does, so the light in a room does not change as the
  * camera moves round it, and the shadow map only needs drawing again when something really moves (a door, a window).

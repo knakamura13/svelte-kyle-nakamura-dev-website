@@ -1,4 +1,5 @@
 import { Color, DirectionalLight, Euler, Fog, HemisphereLight, MathUtils, Vector3, type Scene, type Texture } from 'three';
+import { SHADOW_ONLY } from './boxes';
 import type { Quality } from './quality';
 import { SkyHaze, hazeAt, smokyDay, throughLayer } from './smokyDay';
 
@@ -57,6 +58,8 @@ export class Lighting {
 		this.sun.castShadow = true;
 		this.sun.shadow.bias = -0.00025;
 		this.sun.shadow.normalBias = 0.025;
+		// The walls the cutaway has put out of sight still cast their shadow.
+		this.sun.shadow.camera.layers.enable(SHADOW_ONLY);
 		scene.add(this.sun, this.sun.target);
 		// Warm bounce from the floors and the lawn and a soft sky, under the sky's own light, so the rooms read warm and no shadow goes dead.
 		this.fill = new HemisphereLight(FILL.sky, FILL.ground, FILL.intensity);
