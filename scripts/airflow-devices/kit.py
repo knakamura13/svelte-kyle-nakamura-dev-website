@@ -235,6 +235,33 @@ def disc(name, radius, z, mats, seg=64, parent=None, uv_flip=True, dome=0.0, rin
     return obj_from_bm(name, bm, mats, parent=parent)
 
 
+def lathe(name, prof, mats, parent=None, seg=48, axis="y", mat_of=None, at=(0.0, 0.0, 0.0)):
+    """A round body turned about `axis` through `at`: prof is [(radius, distance along the axis)], in order."""
+    bm = bmesh.new()
+    ax = {"y": Vector((0, 1, 0)), "z": Vector((0, 0, 1))}[axis]
+    u = Vector((1, 0, 0))
+    v = ax.cross(u)
+    base = Vector(at)
+    rings = []
+    for r, d in prof:
+        if r < 1e-7:
+            rings.append([bm.verts.new(base + ax * d)] * seg)
+        else:
+            rings.append([bm.verts.new(base + ax * d + r * (math.cos(2 * math.pi * k / seg) * u + math.sin(2 * math.pi * k / seg) * v)) for k in range(seg)])
+    for i in range(len(prof) - 1):
+        for k in range(seg):
+            j = (k + 1) % seg
+            q = [rings[i][k], rings[i][j], rings[i + 1][j], rings[i + 1][k]]
+            if q[0] is q[1]:
+                q = [q[0], q[2], q[3]]
+            elif q[2] is q[3]:
+                q = [q[0], q[1], q[2]]
+            bm.faces.new(q).material_index = mat_of(i) if mat_of else 0
+    bm.normal_update()
+    bmesh.ops.recalc_face_normals(bm, faces=bm.faces)
+    return obj_from_bm(name, bm, mats, parent=parent)
+
+
 def plate(name, corners_uv, mats, parent=None):
     """A flat quad: [(x, y, z), (u, v)] x 4, counter-clockwise seen from where it faces."""
     bm = bmesh.new()
