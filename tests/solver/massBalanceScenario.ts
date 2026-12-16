@@ -17,7 +17,7 @@ import { blankSetup, type DeviceState, type Setup } from '../../src/lib/experime
  * Plain TypeScript with no Node or browser API, so the GPU suite's bundler can carry it into the page.
  */
 
-/** A purifier of the catalog's shape: the catalog lists none yet, so the test brings its own. 240 cfm at High is 0.113 m³/s. */
+/** A purifier of the catalog's shape, held apart from the catalog so the test's numbers stay fixed. 240 cfm at High is 0.113 m³/s. */
 export const PURIFIER: DeviceModel = {
 	id: 'test-purifier',
 	name: 'Test purifier',
@@ -26,8 +26,9 @@ export const PURIFIER: DeviceModel = {
 	body: { width: 0.3, depth: 0.3, height: 0.6 },
 	source: 'test',
 	cadr: { sleep: 40 * CFM, low: 80 * CFM, medium: 160 * CFM, high: 240 * CFM },
-	inlet: { from: 0.1, to: 0.35 },
-	outletDiameter: 0.2
+	outline: { shape: 'box', corner: 0.05 },
+	inlets: [{ shape: 'band', from: 0.1, to: 0.35 }],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0, outer: 0.1 }]
 };
 
 export const MODELS: ReadonlyMap<string, DeviceModel> = new Map([...DEVICE_MODELS, PURIFIER].map((m) => [m.id, m]));

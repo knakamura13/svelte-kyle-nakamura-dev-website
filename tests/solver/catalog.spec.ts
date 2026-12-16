@@ -1,6 +1,16 @@
 import { expect, test } from '@playwright/test';
-import { DEVICE_MODELS, FAN_MODELS, PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
-import { FAN_MARKS, PURIFIER_MARKS, fanFlow, purifierCadr } from '../../src/lib/experiments/airflow/devices/model';
+import {
+	DEVICE_MODELS,
+	FAN_MODELS,
+	PURIFIER_MODELS
+} from '../../src/lib/experiments/airflow/devices/catalog';
+import {
+	FAN_MARKS,
+	PURIFIER_MARKS,
+	fanFlow,
+	purifierCadr
+} from '../../src/lib/experiments/airflow/devices/model';
+import { openingArea } from '../../src/lib/experiments/airflow/devices/openings';
 import { deviceInputs } from '../../src/lib/experiments/airflow/devices/solver';
 import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/types';
 import { rasterizePlan } from '../../src/lib/experiments/airflow/homes/rasterize';
@@ -71,11 +81,18 @@ test.describe('the device catalog', () => {
 		for (const kind of ['box-fan', 'pedestal-fan', 'window-fan'] as const) expect(FAN_MODELS.some((m) => m.kind === kind), kind).toBe(true);
 	});
 
-	test('every number is positive and finite', () => {
+	test('every number is finite, and every one but an opening’s place and direction is positive', () => {
+		// An opening sits at x and z from the body's axis and blows along a direction, which may be zero or negative.
+		// A band may start at the base, and a ring with no hole is a disc.
+		const placing = /\.(inlets|outlets)\[\d+\]\.(x|z|across|direction\[\d\])$/;
+		const fromNought = /\.(inlets|outlets)\[\d+\]\.(from|inner|arc\[\d\])$/;
+		for (const model of PURIFIER_MODELS)
+			for (const outlet of model.outlets) expect(outlet.open ?? 1, model.id).toBeLessThanOrEqual(1);
 		for (const model of DEVICE_MODELS)
 			for (const [path, value] of numbers(model, model.id)) {
 				expect(Number.isFinite(value), path).toBe(true);
-				expect(value, path).toBeGreaterThan(0);
+				if (fromNought.test(path)) expect(value, path).toBeGreaterThanOrEqual(0);
+				else if (!placing.test(path)) expect(value, path).toBeGreaterThan(0);
 			}
 	});
 
@@ -136,18 +153,40 @@ test.describe('the device catalog', () => {
 					// ρ·U² over the grille, a steady push with no fan curve.
 					const sink = inputs.sinks[0];
 					expect(sink.cadr, model.id).toBeCloseTo(model.cadr.high, 9);
-					expect(sink.share.reduce((a, b) => a + b, 0), model.id).toBeCloseTo(1, 6);
-					expect(sink.outlet.share.reduce((a, b) => a + b, 0), model.id).toBeCloseTo(1, 6);
+					expect(
+						sink.share.reduce((a, b) => a + b, 0),
+						model.id
+					).toBeCloseTo(1, 6);
+					expect(
+						sink.outlet.share.reduce((a, b) => a + b, 0),
+						model.id
+					).toBeCloseTo(1, 6);
 					expect(disk.qMax, model.id).toBe(0);
-					const speed = model.cadr.high / ((Math.PI * model.outletDiameter ** 2) / 4);
-					const push = (disk.dpMax * disk.area * disk.faceWeight.reduce((a, b) => a + b, 0)) / disk.cellWeight.reduce((a, b) => a + b, 0);
-					expect(push / (AIR.rho * model.cadr.high * speed), `${model.id}: the jet's momentum`).toBeCloseTo(1, 5);
+					// Every outlet blows at one speed, its flow its share of the CADR by area, so the jets' momenta add up to ρ·Q·U.
+					const areas = model.outlets.map((o) => openingArea(model, o) * (o.open ?? 1));
+					const speed = model.cadr.high / areas.reduce((a, b) => a + b, 0);
+					let push = 0;
+					model.outlets.forEach((_, n) => {
+						const jet = inputs.fans[index! + n];
+						// The push along the jet: each face's weight carries the normal's part on its axis.
+						let along = 0;
+						for (let e = 0; e < jet.faceWeight.length; e++) along += jet.faceWeight[e] * jet.normal[jet.faceAxis[e]];
+						push += (jet.dpMax * jet.area * along) / jet.cellWeight.reduce((a, b) => a + b, 0);
+					});
+					expect(
+						push / (AIR.rho * model.cadr.high * speed),
+						`${model.id}: the jets' momentum`
+					).toBeCloseTo(1, 5);
 				} else expect(disk.qMax / model.flow.high, model.id).toBeCloseTo(Math.SQRT2, 9);
 			}
 		}
 	});
 
 	test('has a purifier of each size', () => {
-		for (const size of ['small', 'medium', 'large'] as const) expect(PURIFIER_MODELS.some((m) => m.size === size), size).toBe(true);
+		for (const size of ['small', 'medium', 'large'] as const)
+			expect(
+				PURIFIER_MODELS.some((m) => m.size === size),
+				size
+			).toBe(true);
 	});
 });

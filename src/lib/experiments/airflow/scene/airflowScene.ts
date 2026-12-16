@@ -137,7 +137,8 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 		particles: false,
 		volume: true
 	});
-	const devices = new DeviceMeshes(models);
+	// A purifier with a 3D model is drawn with it once it has loaded (`scene/deviceLooks.ts`), and as a stand-in until then.
+	const devices = new DeviceMeshes(models, { looks: true, onLook: () => host.invalidate() });
 	const markers = new Markers(host.labels);
 	scene.add(devices.group, markers.group);
 

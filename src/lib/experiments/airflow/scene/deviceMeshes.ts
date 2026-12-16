@@ -1,8 +1,26 @@
-import { BufferGeometry, CircleGeometry, CylinderGeometry, DoubleSide, ExtrudeGeometry, Float32BufferAttribute, Group, Mesh, MeshBasicMaterial, RingGeometry, Shape, Vector3, type MeshStandardMaterial, type Object3D } from 'three';
+import {
+	BoxGeometry,
+	BufferGeometry,
+	CircleGeometry,
+	CylinderGeometry,
+	DoubleSide,
+	ExtrudeGeometry,
+	Float32BufferAttribute,
+	Group,
+	Mesh,
+	MeshBasicMaterial,
+	Path,
+	RingGeometry,
+	Shape,
+	Vector3,
+	type MeshStandardMaterial,
+	type Object3D
+} from 'three';
 import { RoundedBoxGeometry } from 'three/addons/geometries/RoundedBoxGeometry.js';
 import { clay, disposeTree } from '$lib/experiments/engine/kit';
 import { aimVector, oscillatedYaw } from '../devices/model';
-import type { DeviceModel } from '../devices/types';
+import type { DeviceModel, Opening, PurifierModel } from '../devices/types';
+import { deviceLook, loadDeviceLook } from './deviceLooks';
 import type { DeviceState } from '../state';
 import { RENDER_ORDER } from './renderOrder';
 
@@ -65,6 +83,91 @@ function sleeve(width: number, depth: number, height: number, corner: number, pr
 	return geometry;
 }
 
+/**
+ * A stand-in's grille over one of a purifier's openings (`devices/types.ts`), in the head's frame (its origin the body's middle), standing
+ * `GRILLE_PROUD` out of the body so the two never fight for depth. `corner` is the body's corner radius (half its width for a cylinder).
+ */
+function openingMesh(
+	model: PurifierModel,
+	opening: Opening,
+	corner: number,
+	material: MeshStandardMaterial
+): Mesh<BufferGeometry, MeshStandardMaterial> {
+	const { width, depth, height } = model.body;
+	const lid = 0.012;
+	let geometry: BufferGeometry;
+	let at: [number, number, number] = [0, 0, 0];
+	switch (opening.shape) {
+		case 'ring': {
+			if (opening.inner > 0) {
+				const shape = new Shape().absarc(0, 0, opening.outer, 0, 2 * Math.PI, false);
+				shape.holes.push(new Path().absarc(0, 0, opening.inner, 0, 2 * Math.PI, true));
+				geometry = new ExtrudeGeometry(shape, {
+					depth: lid,
+					bevelEnabled: false,
+					curveSegments: 32
+				}).rotateX(-Math.PI / 2);
+				at = [opening.x, height / 2, opening.z];
+			} else {
+				geometry = new CylinderGeometry(opening.outer, opening.outer, lid, 32);
+				at = [opening.x, height / 2 + lid / 2, opening.z];
+			}
+			break;
+		}
+		case 'slot':
+			geometry = new BoxGeometry(opening.width, lid, opening.depth);
+			at = [opening.x, height / 2 + lid / 2, opening.z];
+			break;
+		case 'panel': {
+			const across = opening.face === 'front' || opening.face === 'back';
+			const reach =
+				(across ? width / 2 : depth / 2) - (model.outline.shape === 'cylinder' ? 0 : corner);
+			const from = Math.max(-reach, opening.across - opening.width / 2);
+			const to = Math.min(reach, opening.across + opening.width / 2);
+			const mid = (from + to) / 2;
+			const y = (opening.from + opening.to) / 2 - height / 2;
+			const t = 2 * GRILLE_PROUD;
+			geometry = across
+				? new BoxGeometry(to - from, opening.to - opening.from, t)
+				: new BoxGeometry(t, opening.to - opening.from, to - from);
+			// Across a side runs to the right seen from outside (`devices/openings.ts`).
+			at =
+				opening.face === 'front'
+					? [-mid, y, -depth / 2]
+					: opening.face === 'back'
+						? [mid, y, depth / 2]
+						: opening.face === 'left'
+							? [-width / 2, y, mid]
+							: [width / 2, y, -mid];
+			break;
+		}
+		case 'band': {
+			const band = opening.to - opening.from;
+			const y = opening.from + band / 2 - height / 2;
+			if (model.outline.shape === 'cylinder') {
+				const [a0, a1] = opening.arc ?? [0, 360];
+				// three.js measures a cylinder's angle from +z toward +x; the band's runs clockwise from the front (-z) seen from above.
+				geometry = new CylinderGeometry(
+					width / 2 + GRILLE_PROUD,
+					width / 2 + GRILLE_PROUD,
+					band,
+					48,
+					1,
+					true,
+					Math.PI - (a1 * Math.PI) / 180,
+					((a1 - a0) * Math.PI) / 180
+				);
+				material.side = DoubleSide;
+			} else geometry = sleeve(width, depth, band, corner, GRILLE_PROUD);
+			at = [0, y, 0];
+			break;
+		}
+	}
+	const mesh = new Mesh(geometry, material);
+	mesh.position.set(...at);
+	return mesh;
+}
+
 /** How the pieces of one device are held, so a frame can move them without rebuilding. */
 interface Item {
 	group: Group;
@@ -72,10 +175,13 @@ interface Item {
 	shape: string;
 	/** The part that turns to face the airflow (the whole body of a box fan, the head of a pedestal fan), and what on it shows power: a fan's blades, or a purifier's outlet. */
 	head: Group;
-	face: Mesh<CylinderGeometry, MeshStandardMaterial>;
+	face: Mesh<BufferGeometry, MeshStandardMaterial> | null;
 	/** A purifier stands upright and blows up, whatever its yaw, and has a lamp on top that is lit while it runs. */
 	upright: boolean;
-	lamp: Mesh<CylinderGeometry, MeshStandardMaterial> | null;
+	lamp: Mesh<BufferGeometry, MeshStandardMaterial> | null;
+	/** A purifier drawn with its 3D model: the model's tree (its meshes shared with every other device of the model), and how bright its display is lit. */
+	look: Object3D | null;
+	glow: number;
 	/** Where the device is, drawn round its feet: a ring that says whether it runs or is chosen, and an arrow the way it blows. */
 	symbol: Group;
 	ring: Mesh<RingGeometry, MeshBasicMaterial>;
@@ -97,7 +203,22 @@ export class DeviceMeshes {
 	readonly group = new Group();
 	private readonly items = new Map<string, Item>();
 
-	constructor(private readonly models: ReadonlyMap<string, DeviceModel>) {}
+	/**
+	 * `looks` draws a purifier that has a 3D model (`PurifierModel.look`) with it, fetching it the first time and drawing a stand-in
+	 * until it arrives, when `onLook` is called so the page draws again. Without `looks` every device is a stand-in.
+	 */
+	constructor(
+		private readonly models: ReadonlyMap<string, DeviceModel>,
+		private readonly options: { looks?: boolean; onLook?: () => void } = {}
+	) {}
+
+	/** The 3D model to draw a purifier with, if it has one and it has arrived; asking starts the fetch. */
+	private lookFor(model: DeviceModel): Object3D | null {
+		if (!this.options.looks || model.kind !== 'air-purifier' || !model.look) return null;
+		const look = deviceLook(model.look);
+		if (!look) void loadDeviceLook(model.look).then((found) => found && this.options.onLook?.());
+		return look;
+	}
 
 	/**
 	 * Adds, removes and moves the meshes to match `devices`, with `time` the simulated seconds that oscillating fans turn
@@ -110,7 +231,7 @@ export class DeviceMeshes {
 			const model = this.models.get(device.model);
 			if (!model) continue;
 			present.add(device.id);
-			const shape = `${model.id}|${model.kind === 'pedestal-fan' ? device.height : 0}`;
+			const shape = `${model.id}|${model.kind === 'pedestal-fan' ? device.height : 0}|${this.lookFor(model) ? 'look' : 'stand-in'}`;
 			let item = this.items.get(device.id);
 			if (item && item.shape !== shape) {
 				this.drop(device.id);
@@ -137,26 +258,65 @@ export class DeviceMeshes {
 		let lamp: Item['lamp'] = null;
 		let rise = height / 2;
 
-		if (model.kind === 'air-purifier') {
-			const corner = Math.min(0.05, width / 4);
-			head.add(new Mesh(new RoundedBoxGeometry(width, height, depth, 2, corner), body));
-			// It breathes in through a grille round its body, over the band of its height where the solver cleans the air
-			// (`devices/solver.ts`), and the clean air leaves by a round outlet on top, as wide as the solver's jet.
-			const band = model.inlet.to - model.inlet.from;
-			const inlet = new Mesh(sleeve(width, depth, band, corner, GRILLE_PROUD), clay(FACE_OFF));
-			inlet.name = 'purifier-inlet';
-			inlet.position.y = model.inlet.from + band / 2 - height / 2;
-			const outlet = new Mesh(new CylinderGeometry(model.outletDiameter / 2, model.outletDiameter / 2, 0.012, 24), clay(FACE_OFF));
-			outlet.name = 'purifier-outlet';
-			outlet.position.y = height / 2 + 0.006;
-			// The lamp sits in the middle of the outlet, where the real ones have their controls, a millimetre proud of it: an edge
-			// any taller catches the light and marks a purifier that is off.
-			const size = Math.min(0.025, model.outletDiameter * 0.15);
-			lamp = new Mesh(new CylinderGeometry(size, size, 0.002, 20), clay(FACE_OFF, { emissiveIntensity: LAMP_INTENSITY }));
+		let look: Object3D | null = null;
+		let glow = 0;
+		const found = this.lookFor(model);
+		if (model.kind === 'air-purifier' && found) {
+			// The 3D model, at the body's real size, its base on the floor: the head's origin is the body's middle.
+			look = found.clone(true);
+			look.position.y = -height / 2;
+			head.add(look);
+			face = null;
+			const display = look.getObjectByName('purifier-lamp') as
+				| Mesh<BufferGeometry, MeshStandardMaterial>
+				| undefined;
+			if (display) {
+				// Its own material, so lighting one purifier's display leaves the others' dark.
+				display.material = display.material.clone();
+				glow = display.material.emissiveIntensity || 1;
+				lamp = display;
+			}
+		} else if (model.kind === 'air-purifier') {
+			const corner =
+				model.outline.shape === 'cylinder'
+					? width / 2
+					: Math.min(model.outline.corner, width / 2, depth / 2);
+			head.add(
+				new Mesh(
+					model.outline.shape === 'cylinder'
+						? new CylinderGeometry(width / 2, width / 2, height, 48)
+						: new RoundedBoxGeometry(width, height, depth, 2, corner),
+					body
+				)
+			);
+			// It breathes in through grilles where the real unit does, where the solver cleans the air (`devices/solver.ts`), and the clean
+			// air leaves by its outlets.
+			const openings: Mesh<BufferGeometry, MeshStandardMaterial>[] = [];
+			model.inlets.forEach((inlet, n) => {
+				const mesh = openingMesh(model, inlet, corner, clay(FACE_OFF));
+				mesh.name = 'purifier-inlet';
+				mesh.userData.opening = n;
+				head.add(mesh);
+			});
+			model.outlets.forEach((outlet, n) => {
+				const mesh = openingMesh(model, outlet, corner, clay(FACE_OFF));
+				mesh.name = 'purifier-outlet';
+				mesh.userData.opening = n;
+				head.add(mesh);
+				openings.push(mesh);
+			});
+			face = openings[0];
+			// The lamp sits in the middle of the top, where the real ones have their controls, a millimetre proud of it: an edge any taller
+			// catches the light and marks a purifier that is off.
+			const first = model.outlets[0];
+			const size = first.shape === 'ring' ? Math.min(0.025, first.outer * 0.3) : 0.02;
+			lamp = new Mesh(
+				new CylinderGeometry(size, size, 0.002, 20),
+				clay(FACE_OFF, { emissiveIntensity: LAMP_INTENSITY })
+			);
 			lamp.name = 'purifier-lamp';
 			lamp.position.y = height / 2 + 0.012;
-			head.add(inlet, outlet, lamp);
-			face = outlet;
+			head.add(lamp);
 		} else {
 			// How far the front, where the blades are, is from the head's centre.
 			let front = depth / 2;
@@ -186,24 +346,57 @@ export class DeviceMeshes {
 		// The symbol: a ring round the device with a white halo, and an arrow that points the way it blows.
 		const symbol = new Group();
 		symbol.userData.symbol = true;
-		const translucent = (color: number, opacity: number) => new MeshBasicMaterial({ color, transparent: true, opacity, depthWrite: false, side: DoubleSide });
+		const translucent = (color: number, opacity: number) =>
+			new MeshBasicMaterial({
+				color,
+				transparent: true,
+				opacity,
+				depthWrite: false,
+				side: DoubleSide
+			});
 		const halo = new Mesh(new RingGeometry(0.2, 0.28, 32), translucent(0xffffff, 0.8));
 		const ring = new Mesh(new RingGeometry(0.22, 0.26, 32), translucent(INK, 0.95));
 		halo.rotation.x = ring.rotation.x = -Math.PI / 2;
 		const wedge = new BufferGeometry();
 		// Flat in the plan, its tip toward the front (-z), outside the ring.
-		wedge.setAttribute('position', new Float32BufferAttribute([-0.08, 0, -0.3, 0.08, 0, -0.3, 0, 0, -0.48], 3));
+		wedge.setAttribute(
+			'position',
+			new Float32BufferAttribute([-0.08, 0, -0.3, 0.08, 0, -0.3, 0, 0, -0.48], 3)
+		);
 		const arrow = new Mesh(wedge, translucent(FLOW, 0.95));
 		for (const mesh of [halo, ring, arrow]) mesh.renderOrder = RENDER_ORDER.markers;
 		// The whole disc inside the ring takes a click; it draws nothing.
-		const target = new Mesh(new CircleGeometry(GRAB_RADIUS, 20), new MeshBasicMaterial({ visible: false }));
+		const target = new Mesh(
+			new CircleGeometry(GRAB_RADIUS, 20),
+			new MeshBasicMaterial({ visible: false })
+		);
 		target.rotation.x = -Math.PI / 2;
 		symbol.add(halo, ring, arrow, target);
 		group.add(symbol);
-		return { group, shape, head, face, upright: model.kind === 'air-purifier', lamp, rise, symbol, ring, arrow };
+		return {
+			group,
+			shape,
+			head,
+			face,
+			upright: model.kind === 'air-purifier',
+			lamp,
+			look,
+			glow,
+			rise,
+			symbol,
+			ring,
+			arrow
+		};
 	}
 
-	private pose(item: Item, device: DeviceState, model: DeviceModel, time: number, symbolY: number, selected: boolean) {
+	private pose(
+		item: Item,
+		device: DeviceState,
+		model: DeviceModel,
+		time: number,
+		symbolY: number,
+		selected: boolean
+	) {
 		const { group, head, face, symbol } = item;
 		group.position.set(device.x, device.y, device.z);
 		head.position.y = item.rise;
@@ -232,9 +425,14 @@ export class DeviceMeshes {
 			symbol.rotation.y = -yaw * DEGREES;
 			item.arrow.visible = on;
 		}
-		face.material.color.set(on ? FACE_ON : FACE_OFF);
-		item.lamp?.material.color.set(on ? LAMP_LENS : FACE_OFF);
-		item.lamp?.material.emissive.set(on ? LAMP_ON : 0x000000);
+		item.face?.material.color.set(on ? FACE_ON : FACE_OFF);
+		if (item.look) {
+			// A 3D model's display lights as the real one does, in its own colours.
+			if (item.lamp) item.lamp.material.emissiveIntensity = on ? item.glow : 0;
+		} else {
+			item.lamp?.material.color.set(on ? LAMP_LENS : FACE_OFF);
+			item.lamp?.material.emissive.set(on ? LAMP_ON : 0x000000);
+		}
 	}
 
 	/**
@@ -266,6 +464,11 @@ export class DeviceMeshes {
 		const item = this.items.get(id);
 		if (!item) return;
 		this.group.remove(item.group);
+		if (item.look) {
+			// The model's meshes are shared with every device drawn with it: only its display's own material goes.
+			item.look.removeFromParent();
+			item.lamp?.material.dispose();
+		}
 		disposeTree(item.group);
 		this.items.delete(id);
 	}

@@ -1,10 +1,11 @@
 import type { RasterOpening, Raster } from '../homes/rasterize';
-import { rasterizeFan } from '../solver/fan';
+import { pushedFaces, rasterizeFan } from '../solver/fan';
 import { Grid, type SideIndex } from '../solver/grid';
 import type { FanDisk, FluidProperties, Sink } from '../solver/types';
 import type { DeviceState } from '../state';
 import { aimVector, fanFlow, headPosition, oscillatedYaw, purifierCadr } from './model';
-import type { DeviceModel } from './types';
+import { outletDirection, samples, toWorld } from './openings';
+import type { DeviceModel, PurifierModel } from './types';
 
 /**
  * How much of an ideal disk's pressure rise a disk delivering its flow in open air spends on the wake's kinetic
@@ -49,8 +50,8 @@ function curve(rated: number, area: number, rho: number) {
 /**
  * Turns the devices into what the solver pushes and cleans with. `time` is the page's simulated seconds, which
  * oscillating fans turn by. Devices are not solid: a fan's disk and a purifier's intake and outlet are regions of air
- * the solver acts on. A purifier draws its flow in through a band of its body (where it breathes in) and blows the
- * same air, cleaned, up out of the top as a jet (`purifierInputs`).
+ * the solver acts on. A purifier draws its flow in through the openings where the real unit breathes in and blows
+ * the same air, cleaned, out of its outlets as jets (`purifierInputs`).
  */
 export function deviceInputs(args: { devices: DeviceState[]; models: ReadonlyMap<string, DeviceModel>; raster: Raster; fluid: FluidProperties; time: number }): DeviceInputs {
 	const { devices, models, raster, fluid, time } = args;
@@ -64,13 +65,25 @@ export function deviceInputs(args: { devices: DeviceState[]; models: ReadonlyMap
 		const model = models.get(device.model);
 		if (!model || device.power <= 0.005) continue;
 		if (model.kind === 'air-purifier') {
-			const purifier = purifierInputs(grid, raster, device, model, purifierCadr(model, device.power), fluid.rho);
+			const purifier = purifierInputs(
+				grid,
+				raster,
+				device,
+				model,
+				purifierCadr(model, device.power),
+				fluid.rho
+			);
 			if (!purifier) continue;
 			sinks.push(purifier.sink);
 			fanIndex.set(device.id, fans.length);
-			fans.push(purifier.outlet);
+			fans.push(...purifier.jets);
 		} else if (model.kind === 'window-fan') {
-			const input = windowFanInput(raster, device, model.shutoff ?? 25, fanFlow(model, device.power));
+			const input = windowFanInput(
+				raster,
+				device,
+				model.shutoff ?? 25,
+				fanFlow(model, device.power)
+			);
 			if (input) windowFans.push(input);
 		} else {
 			const area = (Math.PI * model.diameter ** 2) / 4;
@@ -89,67 +102,122 @@ export function deviceInputs(args: { devices: DeviceState[]; models: ReadonlyMap
 	return { fans, sinks, windowFans, fanIndex };
 }
 
-/**
- * A purifier as the solver runs it: it draws `cadr` m³/s in through the band of its body where it breathes in and blows the same air out
- * of its outlet, cleaned of every particle (`Sink`), and the outlet's push makes that air a jet.
- *
- * The intake is the cells of the band, sharing the flow equally. The body turns with the purifier's yaw, as it is drawn
- * (`scene/deviceMeshes.ts`) and picked, so a cell is in the band when its centre, turned into the body's own axes, is within the body's
- * footprint. The outlet is the layer of cells that holds the top of the body, under the outlet's round grille, each sharing the flow by
- * how much of it the grille covers; the band stops below that layer, so no cell is both. The push is the momentum the jet leaves the grille
- * with: the flow times its speed through the grille, ρ·Q·U, a steady pressure rise of ρ·U² over the grille's area. It does not follow a
- * fan curve, because the pressure solve sets the flow: that is what keeps the flow and the jet the same on every grid. Null for a
- * purifier with no air over its top, which has nowhere to blow.
- */
-function purifierInputs(grid: Grid, raster: Raster, device: DeviceState, model: Extract<DeviceModel, { kind: 'air-purifier' }>, cadr: number, rho: number): { sink: Sink; outlet: FanDisk } | null {
-	const { nx, ny, nz, sx, sxy, h } = grid;
-	const top = Math.min(ny - 1, Math.max(1, Math.floor((device.y + model.body.height) / h)));
-	const area = (Math.PI * model.outletDiameter ** 2) / 4;
-	const speed = cadr / area;
-	const outlet = rasterizeFan(grid, raster.geometry, {
-		center: [device.x, (top + 0.5) * h, device.z],
-		normal: [0, 1, 0],
-		radius: model.outletDiameter / 2,
-		thickness: 0,
-		qMax: 0,
-		dpMax: rho * speed * speed
-	});
-	const weights = outlet.cellWeight.reduce((sum, w) => sum + w, 0);
-	const pushed = outlet.faceWeight.reduce((sum, w) => sum + w, 0);
-	if (!(weights > 0) || !(pushed > 0)) return null;
-	// The push is spread over the faces it acts on: a face closed by a wall takes none, and the rest carry the whole momentum.
-	outlet.dpMax = (rho * speed * speed * weights) / pushed;
+/** How far apart the points that find an opening's cells are, m: fine against the finest grid, so a cell's share is its area to the percent. */
+const SAMPLE_SPACING = 0.005;
+/** How far out of the body an opening's points are taken, m, so a point on a cell boundary lands in the cell the air comes from or goes to. */
+const SAMPLE_OUT = 0.001;
 
-	const half = [model.body.width / 2 + h / 2, model.body.depth / 2 + h / 2];
-	const low = device.y + model.inlet.from;
-	const high = device.y + model.inlet.to;
-	const turn = (device.yaw * Math.PI) / 180;
-	const [cos, sin] = [Math.cos(turn), Math.sin(turn)];
-	const cells: number[] = [];
-	for (let k = 0; k < nz; k++)
-		for (let j = 0; j < top; j++)
-			for (let i = 0; i < nx; i++) {
-				const dx = (i + 0.5) * h - device.x;
-				const y = (j + 0.5) * h;
-				const dz = (k + 0.5) * h - device.z;
-				const across = dx * cos + dz * sin;
-				const along = dz * cos - dx * sin;
-				if (Math.abs(across) <= half[0] && Math.abs(along) <= half[1] && y >= low && y <= high && raster.geometry.fluid[i + sx * j + sxy * k]) cells.push(i + sx * j + sxy * k);
+/**
+ * A purifier as the solver runs it: it draws `cadr` m³/s in through its inlets and blows the same air out of its outlets, cleaned of every
+ * particle (`Sink`), and each outlet's push makes that air a jet. The openings are the real unit's (`PurifierModel.inlets`, `outlets`),
+ * turned with the body's yaw: each cell takes the share of the flow that the area of the opening inside it bears to the whole. A cell an
+ * outlet passes through is not also an intake. The flow leaves every outlet at the same speed, through the gaps in its grille (`Outlet.open`),
+ * so each outlet carries the share of the flow its open area bears to all of theirs. Each outlet's push is the momentum its jet leaves
+ * with: its flow times its speed, ρ·Q·U, a steady pressure rise of ρ·U² over its open area, which does not follow a fan curve, because the pressure solve sets the flow. That is what keeps the
+ * flow and the jets the same on every grid. Null for a purifier none of whose outlets has air in front of it.
+ */
+function purifierInputs(
+	grid: Grid,
+	raster: Raster,
+	device: DeviceState,
+	model: PurifierModel,
+	cadr: number,
+	rho: number
+): { sink: Sink; jets: FanDisk[] } | null {
+	const { nx, ny, nz, sx, sxy, h } = grid;
+	const fluid = raster.geometry.fluid;
+	const at: [number, number, number] = [device.x, device.y, device.z];
+	/** The cells a set of openings passes through, with the area of opening in each, m². */
+	const cover = (openings: readonly PurifierModel['inlets'][number][]) => {
+		const area = new Map<number, number>();
+		for (const opening of openings)
+			for (const sample of samples(model, opening, SAMPLE_SPACING)) {
+				const local: [number, number, number] = [0, 1, 2].map(
+					(a) => sample.point[a] + SAMPLE_OUT * sample.out[a]
+				) as [number, number, number];
+				const [x, y, z] = toWorld(local, device.yaw, at);
+				const [i, j, k] = [Math.floor(x / h), Math.floor(y / h), Math.floor(z / h)];
+				if (i < 0 || j < 0 || k < 0 || i >= nx || j >= ny || k >= nz) continue;
+				const cell = i + sx * j + sxy * k;
+				if (!fluid[cell]) continue;
+				area.set(cell, (area.get(cell) ?? 0) + sample.area);
 			}
-	// A band narrower than a cell still draws: take the cell nearest its centre, below the outlet.
-	if (!cells.length) {
-		const i = Math.min(nx - 1, Math.max(0, Math.floor(device.x / h)));
-		const j = Math.min(top - 1, Math.max(0, Math.floor((low + high) / 2 / h)));
-		const k = Math.min(nz - 1, Math.max(0, Math.floor(device.z / h)));
-		cells.push(i + sx * j + sxy * k);
-	}
-	const sink: Sink = {
-		cells: Uint32Array.from(cells),
-		share: new Float32Array(cells.length).fill(1 / cells.length),
-		cadr,
-		outlet: { cells: outlet.cells, share: Float32Array.from(outlet.cellWeight, (w) => w / weights) }
+		return area;
 	};
-	return { sink, outlet };
+
+	const outletAreas = model.outlets.map((outlet) =>
+		samples(model, outlet, SAMPLE_SPACING).reduce((sum, s) => sum + s.area, 0)
+	);
+	const total = model.outlets.reduce(
+		(sum, outlet, n) => sum + outletAreas[n] * (outlet.open ?? 1),
+		0
+	);
+	const speed = cadr / total;
+	const jets: FanDisk[] = [];
+	const outletArea = new Map<number, number>();
+	model.outlets.forEach((outlet, n) => {
+		const cells = cover([outlet]);
+		if (!cells.size) return;
+		for (const [cell, area] of cells) outletArea.set(cell, (outletArea.get(cell) ?? 0) + area);
+		const list = [...cells.keys()];
+		const weights = list.map((cell) => cells.get(cell)! / (h * h));
+		const normal = toWorld(outletDirection(model, outlet), device.yaw, null);
+		const faces = pushedFaces(grid, raster.geometry, list, weights, normal);
+		const covered = weights.reduce((sum, w) => sum + w, 0);
+		// The push along the jet: each face's weight carries the normal's part on its axis, so the faces' sum along the normal is
+		// `covered` for a jet whose faces are all open, at any slant and yaw.
+		let pushed = 0;
+		for (let e = 0; e < faces.faceWeight.length; e++)
+			pushed += faces.faceWeight[e] * normal[faces.faceAxis[e]];
+		if (!(pushed > 0)) return;
+		// The push is spread over the faces it acts on: a face closed by a wall takes none, and the rest carry the whole momentum.
+		jets.push({
+			cells: Uint32Array.from(list),
+			cellWeight: Float32Array.from(weights),
+			...faces,
+			normal,
+			area: outletAreas[n],
+			qMax: 0,
+			dpMax: (rho * speed * speed * (outlet.open ?? 1) * covered) / pushed
+		});
+	});
+	if (!jets.length) return null;
+
+	const intake = cover(model.inlets);
+	for (const cell of outletArea.keys()) intake.delete(cell);
+	// An inlet that falls wholly in its outlets' cells, on a coarse grid, still draws: from the fluid cell nearest its middle that is not an outlet's.
+	if (!intake.size) {
+		const points = model.inlets.flatMap((inlet) => samples(model, inlet, SAMPLE_SPACING));
+		const middle = [0, 1, 2].map(
+			(a) =>
+				points.reduce((sum, p) => sum + p.point[a] * p.area, 0) /
+				points.reduce((sum, p) => sum + p.area, 0)
+		) as [number, number, number];
+		const [x, y, z] = toWorld(middle, device.yaw, at);
+		let best = -1;
+		let distance = Infinity;
+		for (let k = 0; k < nz; k++)
+			for (let j = 0; j < ny; j++)
+				for (let i = 0; i < nx; i++) {
+					const cell = i + sx * j + sxy * k;
+					if (!fluid[cell] || outletArea.has(cell)) continue;
+					const d = Math.hypot((i + 0.5) * h - x, (j + 0.5) * h - y, (k + 0.5) * h - z);
+					if (d < distance) [best, distance] = [cell, d];
+				}
+		if (best < 0) return null;
+		intake.set(best, 1);
+	}
+	const share = (areas: Map<number, number>) => {
+		const sum = [...areas.values()].reduce((a, b) => a + b, 0);
+		return Float32Array.from(areas.values(), (a) => a / sum);
+	};
+	const sink: Sink = {
+		cells: Uint32Array.from(intake.keys()),
+		share: share(intake),
+		cadr,
+		outlet: { cells: Uint32Array.from(outletArea.keys()), share: share(outletArea) }
+	};
+	return { sink, jets };
 }
 
 /** A window fan fills the opening it sits in: every covered face gets the fan's curve, with the free-delivery speed that makes the whole opening pass the fan's rated flow. */

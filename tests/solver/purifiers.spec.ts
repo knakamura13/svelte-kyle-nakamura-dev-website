@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { DEVICE_MODELS, PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
 import { PURIFIER_MARKS, purifierCadr } from '../../src/lib/experiments/airflow/devices/model';
+import { openingArea, samples } from '../../src/lib/experiments/airflow/devices/openings';
 import { CFM, type PurifierModel } from '../../src/lib/experiments/airflow/devices/types';
 import type { HomePlan } from '../../src/lib/experiments/airflow/homes/types';
 import { plans } from '../../src/lib/experiments/airflow/homes/plans';
@@ -17,7 +18,7 @@ import { World, PARTICLE, type BackendFactory } from '../../src/lib/experiments/
 import { blankSetup, type DeviceState } from '../../src/lib/experiments/airflow/state';
 
 /**
- * The three purifiers in the catalog: one of each size, with the top-speed CADR as the maker or the certification listing prints it,
+ * The purifiers in the catalog: at least one of each size, with the top-speed CADR as the maker or the certification listing prints it,
  * the lower speeds derived from it by the stated assumption, a body and openings the solver and the scene agree on, smoke that clears
  * at the rate the CADR implies, and a Share link that keeps them.
  */
@@ -27,21 +28,45 @@ const bySize = (size: PurifierModel['size']) => PURIFIER_MODELS.find((m) => m.si
 /** What each model's top-speed figure is as published, in cfm, and where. A transcription guard: the catalog's number is the cited one. */
 const PUBLISHED_CFM: Record<string, number> = {
 	'levoit-core-300p': 143,
+	'levoit-vital-200s': 250,
+	'levoit-core-mini': 34,
+	'levoit-core-300s': 141,
+	'levoit-core-400s': 231,
+	'levoit-core-600s': 391,
+	'levoit-eleva-300x': 161,
+	'levoit-eleva-500x': 301,
+	'levoit-vital-100s': 143,
+	'levoit-everestair': 354,
 	'coway-ap-1512hh': 233,
 	'coway-airmega-400': 376
 };
 
 test.describe('the purifiers in the catalog', () => {
-	test('there is one of each size, and each lists a top-speed figure as published', () => {
-		expect(PURIFIER_MODELS.map((m) => m.size)).toEqual(['small', 'medium', 'large']);
+	test('there is one of each size or more, and each lists a top-speed figure as published', () => {
+		expect([...new Set(PURIFIER_MODELS.map((m) => m.size))].sort()).toEqual([
+			'large',
+			'medium',
+			'small'
+		]);
 		for (const model of PURIFIER_MODELS) {
 			expect(model.cadr.high / CFM, model.id).toBeCloseTo(PUBLISHED_CFM[model.id], 9);
 		}
-		// Bigger purifiers clean faster and are bigger.
-		const [small, medium, large] = [bySize('small'), bySize('medium'), bySize('large')];
-		expect(small.cadr.high).toBeLessThan(medium.cadr.high);
-		expect(medium.cadr.high).toBeLessThan(large.cadr.high);
-		expect(small.body.height).toBeLessThan(large.body.height);
+		// Bigger purifiers clean faster and are bigger: every small one is slower and shorter than every large one, and the
+		// sizes' average CADRs rise.
+		const of = (size: PurifierModel['size']) => PURIFIER_MODELS.filter((m) => m.size === size);
+		const mean = (size: PurifierModel['size']) =>
+			of(size).reduce((sum, m) => sum + m.cadr.high, 0) / of(size).length;
+		for (const small of of('small'))
+			for (const large of of('large')) {
+				expect(small.cadr.high, `${small.id} slower than ${large.id}`).toBeLessThan(
+					large.cadr.high
+				);
+				expect(small.body.height, `${small.id} shorter than ${large.id}`).toBeLessThan(
+					large.body.height
+				);
+			}
+		expect(mean('small')).toBeLessThan(mean('medium'));
+		expect(mean('medium')).toBeLessThan(mean('large'));
 	});
 
 	test('Sleep, Low and Medium are the top figure times the speed’s power mark, which is what each source line says', () => {
@@ -57,15 +82,66 @@ test.describe('the purifiers in the catalog', () => {
 		}
 	});
 
-	test('the inlet band is inside the body, and the outlet is inside its top', () => {
+	test('its openings are on its body, and its jets leave slower than a fan’s', () => {
 		for (const model of PURIFIER_MODELS) {
-			expect(model.inlet.from, model.id).toBeGreaterThanOrEqual(0);
-			expect(model.inlet.to, model.id).toBeLessThanOrEqual(model.body.height);
-			expect(model.inlet.to - model.inlet.from, model.id).toBeGreaterThan(0.1);
-			expect(model.outletDiameter, model.id).toBeLessThanOrEqual(Math.min(model.body.width, model.body.depth));
+			const { width, depth, height } = model.body;
+			expect(model.inlets.length, model.id).toBeGreaterThan(0);
+			expect(model.outlets.length, model.id).toBeGreaterThan(0);
+			for (const opening of [...model.inlets, ...model.outlets]) {
+				if (opening.shape === 'band' || opening.shape === 'panel') {
+					expect(opening.from, model.id).toBeGreaterThanOrEqual(0);
+					expect(opening.to, model.id).toBeLessThanOrEqual(height);
+					expect(opening.to, model.id).toBeGreaterThan(opening.from);
+				}
+				// Every point of it is on the body's surface: its side, or its top.
+				for (const s of samples(model, opening, 0.01)) {
+					const [x, y, z] = s.point;
+					if (y >= height - 1e-9) {
+						const inside =
+							model.outline.shape === 'cylinder'
+								? Math.hypot(x, z) <= width / 2 + 1e-9
+								: Math.abs(x) <= width / 2 + 1e-9 && Math.abs(z) <= depth / 2 + 1e-9;
+						expect(
+							inside,
+							`${model.id}: a top opening's point ${x.toFixed(3)}, ${z.toFixed(3)} on the top`
+						).toBe(true);
+					} else if (model.outline.shape === 'cylinder')
+						expect(Math.hypot(x, z), model.id).toBeCloseTo(width / 2, 6);
+					else
+						expect(
+							Math.max(Math.abs(x) - width / 2, Math.abs(z) - depth / 2),
+							`${model.id}: on a side`
+						).toBeLessThanOrEqual(1e-9);
+				}
+			}
 			// The jet leaves slower than a fan's would: a purifier's outlet is a grille over a large area.
-			const speed = model.cadr.high / ((Math.PI * model.outletDiameter ** 2) / 4);
+			const area = model.outlets.reduce((sum, o) => sum + openingArea(model, o) * (o.open ?? 1), 0);
+			const speed = model.cadr.high / area;
 			expect(speed, `${model.id}: ${speed.toFixed(1)} m/s`).toBeLessThan(8);
+		}
+	});
+
+	test('its jets push with the momentum the flow carries, ρ·Q²/(A·open), whichever way it faces: a slanted jet as much as a straight one', () => {
+		// An open room, so no face of a jet is closed by a wall. The push a jet applies is what the CPU solver adds (cpu/forces.ts): its
+		// acceleration, dpMax·area over its cell weight, on each pushed face's weight, as a force.
+		const room: HomePlan = { ...plans[0], width: 3, depth: 3, rooms: [{ id: 'room', name: 'Room', rects: [{ x: 0, z: 0, w: 3, d: 3 }] }], walls: [], furniture: [], openings: [] };
+		const h = 0.1;
+		const raster = rasterizePlan(room, h, { furniture: false });
+		for (const model of PURIFIER_MODELS) {
+			const flow = purifierCadr(model, 1);
+			const open = model.outlets.reduce((sum, o) => sum + openingArea(model, o) * (o.open ?? 1), 0);
+			const momentum = (AIR.rho * flow * flow) / open;
+			for (const yaw of [0, 90, 135, 180, 270, 315]) {
+				const device: DeviceState = { id: 'p', model: model.id, x: 1.5, z: 1.5, y: 0, yaw, tilt: 0, power: 1, height: 0, oscillation: { on: false, sweep: 90, period: 8 } };
+				const { fans } = deviceInputs({ devices: [device], models, raster, fluid: AIR, time: 0 });
+				const force = [0, 0, 0];
+				for (const jet of fans) {
+					const weights = jet.cellWeight.reduce((sum, w) => sum + w, 0);
+					for (let e = 0; e < jet.faceIndex.length; e++)
+						force[jet.faceAxis[e]] += ((jet.dpMax * jet.area) / weights) * jet.faceWeight[e];
+				}
+				expect(Math.hypot(...force) / momentum, `${model.id} at yaw ${yaw}`).toBeCloseTo(1, 2);
+			}
 		}
 	});
 

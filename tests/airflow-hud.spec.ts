@@ -235,6 +235,25 @@ test.describe('the HUD', () => {
 		await expect(page.getByRole('toolbar', { name: 'Tools' }).getByRole('button', { name: 'Build' })).toContainText('1');
 	});
 
+	test('the Build catalog shows its pictures while the purifiers’ 3D models are still downloading, and draws each again when its model arrives', async ({ page }) => {
+		// Every device model is held back until the end, as on a slow connection.
+		const held: (() => Promise<void>)[] = [];
+		await page.route('**/airflow/models/devices/*.glb', (route) => {
+			held.push(() => route.continue());
+		});
+		await openHud(page);
+		await page.keyboard.press('2');
+		const fan = page.locator(`.card[data-model="${boxFan.id}"] img`);
+		await expect(fan).toBeVisible({ timeout: 15_000 });
+		await page.locator('[data-tab="purifiers"]').click();
+		const purifier = page.locator('.card[data-model="levoit-core-300p"] img');
+		await expect(purifier).toBeVisible();
+		const standIn = await purifier.getAttribute('src');
+		expect(held.length, 'the models are still on their way').toBeGreaterThan(0);
+		for (const release of held.splice(0)) await release();
+		await expect(purifier).not.toHaveAttribute('src', standIn!, { timeout: 15_000 });
+	});
+
 	test('the wall modes, the overlays and the graphics quality change the world, and the height probes and smoke use is named for them', async ({ page }) => {
 		// Several pictures of the world, and the medium, low and high tiers asked for by name and so drawn in full where WebGL is drawn in
 		// software: 113 s on CI's Chromium in one run and past 120 s at the high tier in the next (run 42997223711), so it gets 240 s.
