@@ -1,7 +1,7 @@
 import { BoxGeometry, Color, Group, Mesh, MeshBasicMaterial, type Material, type MeshStandardMaterial, type Object3D } from 'three';
 import { roomAt } from '../../homes/rooms';
 import type { HomePlan, OpeningSpec } from '../../homes/types';
-import { CutBoxes, SHADOW_ONLY, applyCut, uncutShadow, type CutData, type Face } from '../look/boxes';
+import { CutBoxes, applyCut, uncutShadow, type CutData, type Face } from '../look/boxes';
 import { WALL_COLORS, paintFor, type Materials } from '../look/materials';
 import { EXTERIOR_WALL, doorSwing, frameLayouts, frameSpan, openingPanels, panelBottom, wallBox, wallPieces, wallPoint, wallRuns, type Panel, type Span, type WallRun } from '../wallPieces';
 import type { WallLine } from './cutaway';
@@ -45,8 +45,13 @@ interface CutMesh {
 
 /** A hidden wall's windows: their white at this opacity, so the windows float where the wall was without hiding the room. */
 const GHOST_OPACITY = 0.42;
-/** Below this height, m, a wall's pieces are out of sight: they are not drawn, but still cast their shadow (`SHADOW_ONLY`). */
+/**
+ * Below this height, m, a wall's pieces are out of sight: each box collapses to a point (`applyCut` below the floor), so nothing of
+ * it is drawn or picked, while it stays in the scene and still casts its shadow as built (`uncutShadow`).
+ */
 const GONE = 0.005;
+/** A cut below every box's bottom, m: it collapses every box to a point. */
+const OUT_OF_SIGHT = -1;
 
 /** A sash, panel or leaf that moves. */
 interface PartView {
@@ -89,7 +94,7 @@ const sideFaces = (run: WallRun): { plus: Face; minus: Face } => (run.axis === '
  * floor, lap siding outside over a white base board, white frames with sills, glazed sashes and panels, and doors with panels and
  * brass handles that swing on their hinges. Each wall stands at a height of its own (the cutaway's), eased up and down: the walls
  * are cut by moving their vertices, so a cut wall has a real top face (the darker cap colour). Every wall casts the shadow of the
- * wall as built, cut or out of sight (`uncutShadow`, `SHADOW_ONLY`), so the light in a room does not depend on the camera. Positions are the solver's (x east, y up, z south, metres).
+ * wall as built, cut or out of sight (`uncutShadow`), so the light in a room does not depend on the camera. Positions are the solver's (x east, y up, z south, metres).
  */
 export class WallsView {
 	readonly group = new Group();
@@ -449,8 +454,7 @@ export class WallsView {
 			if (height === post.applied) continue;
 			post.applied = height;
 			for (const mesh of post.meshes) {
-				applyCut(mesh.mesh.geometry, mesh.data, height, mesh.lift);
-				this.show(mesh.mesh, height > GONE);
+				applyCut(mesh.mesh.geometry, mesh.data, height > GONE ? height : OUT_OF_SIGHT, mesh.lift);
 			}
 		}
 		return easing;
@@ -459,17 +463,8 @@ export class WallsView {
 	/** Cuts one mesh of a wall at `height`, or stands it whole as a ghost when it is part of a window on a hidden wall. */
 	private cutMesh(view: RunView, mesh: CutMesh, height: number, window = !!mesh.window) {
 		const ghost = view.ghost && window;
-		applyCut(mesh.mesh.geometry, mesh.data, ghost ? this.plan.ceiling : height, mesh.lift);
+		applyCut(mesh.mesh.geometry, mesh.data, ghost ? this.plan.ceiling : height > GONE ? height : OUT_OF_SIGHT, mesh.lift);
 		mesh.mesh.material = ghost ? this.ghostFor(mesh.material) : mesh.material;
-		this.show(mesh.mesh, ghost || height > GONE);
-	}
-
-	/**
-	 * Draws a mesh, or puts it out of sight on the `SHADOW_ONLY` layer, where it still casts its shadow as built. So the shadow map
-	 * does not change as walls hide and show.
-	 */
-	private show(mesh: Mesh, drawn: boolean) {
-		mesh.layers.set(drawn ? 0 : SHADOW_ONLY);
 	}
 
 	private ghostFor(material: Material): Material {
@@ -482,7 +477,7 @@ export class WallsView {
 			if (part.hides) {
 				const shown = ghost || height > part.top - 1e-3;
 				for (const mesh of part.meshes) {
-					this.show(mesh.mesh, shown);
+					mesh.mesh.visible = shown;
 					mesh.mesh.material = ghost ? this.ghostFor(mesh.material) : mesh.material;
 				}
 				continue;

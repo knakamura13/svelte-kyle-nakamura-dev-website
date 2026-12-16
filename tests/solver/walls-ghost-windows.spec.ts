@@ -5,8 +5,7 @@ import { farDistance, homeView, pose } from '../../src/lib/experiments/airflow/s
 import { Home } from '../../src/lib/experiments/airflow/scene/look/home';
 import { Materials } from '../../src/lib/experiments/airflow/scene/look/materials';
 import type { WallMode } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
-import { Camera, PerspectiveCamera, Scene } from 'three';
-import { Lighting } from '../../src/lib/experiments/airflow/scene/look/lighting';
+import { Camera, PerspectiveCamera, Vector3 } from 'three';
 import { Selection, openingBox, pickTarget, type PickScene, type Vec3 } from '../../src/lib/experiments/airflow/scene/selection';
 import type { Target } from '../../src/lib/experiments/airflow/state';
 
@@ -15,9 +14,32 @@ import type { Target } from '../../src/lib/experiments/airflow/state';
  * white where the wall was, so every window still shows where it is. Walls up and walls down keep no ghosts.
  */
 
-/** The view's camera draws a mesh: it is visible and on the view's layer. */
+/** The view's camera, on three's default layer. */
 const VIEW = new Camera();
-const drawnByView = (mesh: Mesh) => mesh.visible && mesh.layers.test(VIEW.layers);
+
+/** The view draws something of a mesh: it is visible, on the view's layer, and one of its triangles has an area. */
+function drawnByView(mesh: Mesh) {
+	if (!mesh.visible || !mesh.layers.test(VIEW.layers)) return false;
+	const position = mesh.geometry.getAttribute('position');
+	const index = mesh.geometry.getIndex();
+	const [a, b, c] = [new Vector3(), new Vector3(), new Vector3()];
+	const count = index ? index.count : position.count;
+	for (let i = 0; i < count; i += 3) {
+		const at = (n: number) => (index ? index.getX(i + n) : i + n);
+		a.fromBufferAttribute(position, at(0));
+		b.fromBufferAttribute(position, at(1));
+		c.fromBufferAttribute(position, at(2));
+		if (b.sub(a).cross(c.sub(a)).lengthSq() > 1e-12) return true;
+	}
+	return false;
+}
+
+/**
+ * The sun's shadow pass draws a mesh, by three's own rule (`renderObject` in WebGLShadowMap.js): it is visible, it is on a layer of
+ * the view's camera (not the shadow camera's), and it casts a shadow. A wall piece casts it from where it was built (`uncutShadow`,
+ * the `basePosition` attribute), so the cut does not change its shadow.
+ */
+const castByShadowPass = (mesh: Mesh) => mesh.visible && mesh.layers.test(VIEW.layers) && mesh.castShadow && !!mesh.customDepthMaterial && !!mesh.geometry.getAttribute('basePosition');
 
 /** The One-bedroom from its own view (heading 32°), whose near west and south walls and some inside walls the cutaway cuts. */
 function oneBedroom(mode: WallMode) {
@@ -105,7 +127,6 @@ test('a door in a hidden wall is not drawn, and a click on its doorway does not 
 
 test('a hidden wall still casts the shadow of the wall as built, so hiding walls never changes the shadow map', () => {
 	const { home, look } = ownView('one-bedroom');
-	const sun = new Lighting(new Scene()).sun.shadow.camera;
 	const casters = () => {
 		let all = 0;
 		let cast = 0;
@@ -113,7 +134,7 @@ test('a hidden wall still casts the shadow of the wall as built, so hiding walls
 			const mesh = object as Mesh;
 			if (!mesh.isMesh || !mesh.castShadow) return;
 			all++;
-			if (mesh.visible && mesh.layers.test(sun.layers)) cast++;
+			if (castByShadowPass(mesh)) cast++;
 		});
 		return { all, cast };
 	};
