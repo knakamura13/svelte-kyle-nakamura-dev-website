@@ -1,7 +1,7 @@
 <script lang="ts">
 	import { tick } from 'svelte';
 	import { useAirflow } from '../../experience.svelte';
-	import { powerLabel } from '../../devices/model';
+	import { powerLabel, tiltLimits } from '../../devices/model';
 	import { describeBearing } from '../../directionWords';
 	import type { Target } from '../../state';
 	import { displayRange, formatLength, sliderRange } from '../../units';
@@ -28,7 +28,7 @@
 	const device = $derived(selection?.kind === 'device' ? experience.setup.devices.find((d) => d.id === selection.id) : undefined);
 	const model = $derived(device ? experience.modelOf(device) : undefined);
 	const turns = $derived(model?.kind === 'box-fan' || model?.kind === 'pedestal-fan');
-	const tilts = $derived(sliderRange('tilt', units));
+	const tilts = $derived(displayRange('angle', { ...tiltLimits(model), step: 1 }, units));
 	const sweeps = $derived(sliderRange('oscillationSweep', units));
 	const periods = $derived(sliderRange('oscillationPeriod', units));
 	const heights = $derived(model?.kind === 'pedestal-fan' && model.heightRange ? displayRange('length', { min: model.heightRange[0], max: model.heightRange[1], step: 0.01 }, units, 1) : null);

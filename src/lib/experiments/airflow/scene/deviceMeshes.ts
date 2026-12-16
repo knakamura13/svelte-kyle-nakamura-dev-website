@@ -49,6 +49,14 @@ const SYMBOL_INSET = 0.32;
 
 const DEGREES = Math.PI / 180;
 
+/**
+ * How many turns a second a fan's blades make at full power, on the page's own clock. A real fan's make 13 to 24 (Air King's spec
+ * sheets, `docs/research/airflow/devices-and-particulates.md`), which no screen can show: at 60 frames a second the blades would seem
+ * to crawl, stand still or run backward, as the speed falls. Two turns a second moves a five-bladed rotor at most a third of the way
+ * to its next blade between two frames, down to 30 frames a second, so it reads as turning forward.
+ */
+export const BLADE_TURNS = 2;
+
 /** How thick a pedestal fan's head is, m. The catalog's body size for a pedestal fan is the whole product, so its depth is no help here. */
 const PEDESTAL_HEAD = 0.14;
 /** How far a purifier's intake grille stands out from its body, m, so the two never fight for depth. */
@@ -168,6 +176,20 @@ function openingMesh(
 	return mesh;
 }
 
+/**
+ * A pedestal fan model's parts (`scene/deviceLooks.ts`), out of a clone of its tree, or null when one is missing and the fan is drawn as
+ * a stand-in. `drop` is how far below the head's origin the pole ends, m.
+ */
+function pedestalParts(tree: Object3D): { base: Object3D; pole: Object3D; head: Object3D; yoke: Object3D; drop: number } | null {
+	const base = tree.getObjectByName('fan-base');
+	const pole = tree.getObjectByName('fan-pole');
+	const head = tree.getObjectByName('fan-head');
+	const yoke = head?.getObjectByName('fan-yoke');
+	const drop = head?.userData.pole;
+	if (!base || !pole || !head || !yoke || typeof drop !== 'number') return null;
+	return { base, pole, head, yoke, drop };
+}
+
 /** How the pieces of one device are held, so a frame can move them without rebuilding. */
 interface Item {
 	group: Group;
@@ -179,9 +201,18 @@ interface Item {
 	/** A purifier stands upright and blows up, whatever its yaw, and has a lamp on top that is lit while it runs. */
 	upright: boolean;
 	lamp: Mesh<BufferGeometry, MeshStandardMaterial> | null;
-	/** A purifier drawn with its 3D model: the model's tree (its meshes shared with every other device of the model), and how bright its display is lit. */
-	look: Object3D | null;
+	/**
+	 * A device drawn with its 3D model: the parts of the model's tree it is drawn with (their meshes shared with every other device of
+	 * the model), and how bright its display is lit.
+	 */
+	look: Object3D[] | null;
 	glow: number;
+	/** A fan's rotor, which turns while it runs (`turnBlades`), how far it has turned, radians, and the power it runs at. */
+	blades: Object3D | null;
+	spin: number;
+	power: number;
+	/** A pedestal fan model's stem and arms, which turn with its sweep but do not tilt with its head. */
+	yoke: Group | null;
 	/** Where the device is, drawn round its feet: a ring that says whether it runs or is chosen, and an arrow the way it blows. */
 	symbol: Group;
 	ring: Mesh<RingGeometry, MeshBasicMaterial>;
@@ -204,7 +235,7 @@ export class DeviceMeshes {
 	private readonly items = new Map<string, Item>();
 
 	/**
-	 * `looks` draws a purifier that has a 3D model (`PurifierModel.look`) with it, fetching it the first time and drawing a stand-in
+	 * `looks` draws a device that has a 3D model (`look` on its model) with it, fetching it the first time and drawing a stand-in
 	 * until it arrives, when `onLook` is called so the page draws again. Without `looks` every device is a stand-in.
 	 */
 	constructor(
@@ -212,9 +243,9 @@ export class DeviceMeshes {
 		private readonly options: { looks?: boolean; onLook?: () => void } = {}
 	) {}
 
-	/** The 3D model to draw a purifier with, if it has one and it has arrived; asking starts the fetch. */
+	/** The 3D model to draw a device with, if it has one and it has arrived; asking starts the fetch. */
 	private lookFor(model: DeviceModel): Object3D | null {
-		if (!this.options.looks || model.kind !== 'air-purifier' || !model.look) return null;
+		if (!this.options.looks || !model.look) return null;
 		const look = deviceLook(model.look);
 		if (!look) void loadDeviceLook(model.look).then((found) => found && this.options.onLook?.());
 		return look;
@@ -233,18 +264,39 @@ export class DeviceMeshes {
 			present.add(device.id);
 			const shape = `${model.id}|${model.kind === 'pedestal-fan' ? device.height : 0}|${this.lookFor(model) ? 'look' : 'stand-in'}`;
 			let item = this.items.get(device.id);
+			// A device rebuilt for a new head height keeps how far its blades have turned, so dragging the height does not snap them.
+			let spin = 0;
 			if (item && item.shape !== shape) {
+				spin = item.spin;
 				this.drop(device.id);
 				item = undefined;
 			}
 			if (!item) {
 				item = this.build(device, model, shape);
+				item.spin = spin;
+				if (item.blades) item.blades.rotation.z = spin % (2 * Math.PI);
 				this.items.set(device.id, item);
 				this.group.add(item.group);
 			}
 			this.pose(item, device, model, time, symbolY, device.id === selected);
 		}
 		for (const id of [...this.items.keys()]) if (!present.has(id)) this.drop(id);
+	}
+
+	/**
+	 * Turns each running fan's rotor by `by` seconds of the page's own time, at `BLADE_TURNS` a second at full power. It follows the
+	 * page's clock and not the simulated one, which runs at five or twenty times real time and would turn a rotor so far between two
+	 * frames that it would seem to stand still or run backward. A film gives `{ at }` instead, its own seconds since it began, and each
+	 * rotor stands where that time puts it, so a frame comes out the same whether or not the frames before it were drawn.
+	 */
+	turnBlades(by: number | { at: number }) {
+		for (const item of this.items.values()) {
+			if (!item.blades) continue;
+			const turns = BLADE_TURNS * item.power * 2 * Math.PI;
+			item.spin = typeof by === 'number' ? item.spin + by * turns : by.at * turns;
+			// A turn about +z, the axis out of the fan's back, is clockwise seen from the front.
+			item.blades.rotation.z = item.spin % (2 * Math.PI);
+		}
 	}
 
 	private build(device: DeviceState, model: DeviceModel, shape: string): Item {
@@ -258,16 +310,36 @@ export class DeviceMeshes {
 		let lamp: Item['lamp'] = null;
 		let rise = height / 2;
 
-		let look: Object3D | null = null;
+		let look: Object3D[] | null = null;
 		let glow = 0;
+		let blades: Object3D | null = null;
+		let yoke: Group | null = null;
 		const found = this.lookFor(model);
-		if (model.kind === 'air-purifier' && found) {
-			// The 3D model, at the body's real size, its base on the floor: the head's origin is the body's middle.
-			look = found.clone(true);
-			look.position.y = -height / 2;
-			head.add(look);
+		const parts = found && model.kind === 'pedestal-fan' ? pedestalParts(found.clone(true)) : null;
+		if (parts) {
+			// A pedestal fan's 3D model in its three parts: the base on the floor, the inner pole slid up the outer one to meet the head
+			// at the height it is set to, and the head round the point the solver blows from, its yoke turning with the sweep but not
+			// tilting.
+			rise = device.height;
+			group.add(parts.base, parts.pole);
+			parts.pole.position.y = device.height - parts.drop;
+			parts.head.position.set(0, 0, 0);
+			head.add(parts.head);
+			yoke = new Group();
+			yoke.add(parts.yoke);
+			group.add(yoke);
+			look = [parts.base, parts.pole, parts.head, parts.yoke];
+			blades = parts.head.getObjectByName('fan-blades') ?? null;
 			face = null;
-			const display = look.getObjectByName('purifier-lamp') as
+		} else if (found && model.kind !== 'pedestal-fan') {
+			// The 3D model, at the body's real size, its base on the floor: the head's origin is the body's middle.
+			const tree = found.clone(true);
+			tree.position.y = -height / 2;
+			head.add(tree);
+			look = [tree];
+			blades = tree.getObjectByName('fan-blades') ?? null;
+			face = null;
+			const display = tree.getObjectByName('purifier-lamp') as
 				| Mesh<BufferGeometry, MeshStandardMaterial>
 				| undefined;
 			if (display) {
@@ -277,6 +349,7 @@ export class DeviceMeshes {
 				lamp = display;
 			}
 		} else if (model.kind === 'air-purifier') {
+			// A stand-in.
 			const corner =
 				model.outline.shape === 'cylinder'
 					? width / 2
@@ -322,7 +395,9 @@ export class DeviceMeshes {
 			let front = depth / 2;
 			if (model.kind === 'pedestal-fan') {
 				rise = device.height;
-				front = PEDESTAL_HEAD / 2;
+				// The blades turn `rotorAhead` in front of the point the head turns about, where the solver blows, and the drum stands behind them.
+				const ahead = model.rotorAhead ?? PEDESTAL_HEAD / 2;
+				front = ahead;
 				const base = new Mesh(new CylinderGeometry(0.2, 0.22, 0.035, 28), body);
 				base.position.y = 0.0175;
 				const pole = new Mesh(new CylinderGeometry(0.018, 0.018, Math.max(0.1, device.height), 10), body);
@@ -331,6 +406,7 @@ export class DeviceMeshes {
 				// The head is a short drum whose axis is the airflow: the cylinder's own axis turned to lie along local z.
 				const drum = new Mesh(new CylinderGeometry(model.diameter / 2 + 0.02, model.diameter / 2 + 0.02, PEDESTAL_HEAD, 32), body);
 				drum.rotation.x = Math.PI / 2;
+				drum.position.z = PEDESTAL_HEAD / 2 - ahead;
 				head.add(drum);
 			} else {
 				// A box fan, or a window fan, a box of the model's real size with its blades on the front.
@@ -339,8 +415,12 @@ export class DeviceMeshes {
 			face = new Mesh(new CylinderGeometry(model.diameter / 2, model.diameter / 2, 0.012, 32), clay(FACE_ON));
 			face.name = 'fan-blades';
 			face.rotation.x = Math.PI / 2;
-			face.position.z = -(front + 0.004);
-			head.add(face);
+			// The disc turns about the airflow as a model's rotor does, which leaves it looking the same.
+			const rotor = new Group();
+			rotor.position.z = -(front + 0.004);
+			rotor.add(face);
+			head.add(rotor);
+			blades = rotor;
 		}
 
 		// The symbol: a ring round the device with a white halo, and an arrow that points the way it blows.
@@ -382,6 +462,10 @@ export class DeviceMeshes {
 			lamp,
 			look,
 			glow,
+			blades,
+			spin: 0,
+			power: 0,
+			yoke,
 			rise,
 			symbol,
 			ring,
@@ -422,10 +506,15 @@ export class DeviceMeshes {
 			const yaw = oscillatedYaw(device, time) + (model.kind === 'window-fan' && device.intake === false ? 180 : 0);
 			head.rotation.order = 'YXZ';
 			head.rotation.set(device.tilt * DEGREES, -yaw * DEGREES, 0);
+			if (item.yoke) {
+				item.yoke.position.y = item.rise;
+				item.yoke.rotation.set(0, -yaw * DEGREES, 0);
+			}
 			symbol.rotation.y = -yaw * DEGREES;
 			item.arrow.visible = on;
 		}
 		item.face?.material.color.set(on ? FACE_ON : FACE_OFF);
+		item.power = on ? device.power : 0;
 		if (item.look) {
 			// A 3D model's display lights as the real one does, in its own colours.
 			if (item.lamp) item.lamp.material.emissiveIntensity = on ? item.glow : 0;
@@ -466,7 +555,7 @@ export class DeviceMeshes {
 		this.group.remove(item.group);
 		if (item.look) {
 			// The model's meshes are shared with every device drawn with it: only its display's own material goes.
-			item.look.removeFromParent();
+			for (const part of item.look) part.removeFromParent();
 			item.lamp?.material.dispose();
 		}
 		disposeTree(item.group);

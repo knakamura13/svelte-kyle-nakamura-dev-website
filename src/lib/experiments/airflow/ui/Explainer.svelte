@@ -509,19 +509,19 @@
 				Manufacturers’
 				<a href="https://web.archive.org/web/20180219113032/http://www.ahamdir.com/aham_cm/ahampdf/AirCleanerFullDir.pdf" target="_blank" rel="noopener noreferrer"
 					>directory of January 2018</a
-				> lists the same 233 as the certified rating, which AC-1 gives in cubic feet per minute. Neither the page nor the manual says where air comes in, so the front is
-				assumed.
+				> lists the same 233 as the certified rating, which AC-1 gives in cubic feet per minute. Neither the page nor the manual says where air comes in, so the model takes
+				the openings the manual’s drawing shows: a slot down each side beside the front cover, and a gap under the cover.
 			</li>
 			<li>
 				ENERGY STAR, <a href="https://data.energystar.gov/resource/gaa3-swy6.json?pd_id=4512742" target="_blank" rel="noopener noreferrer"
 					>certified-product record for the Coway Airmega 400, AP-2015F</a
 				> (certified 2021): 376 cubic feet per minute for smoke at the highest speed. Coway’s own
 				<a href="https://cowaymega.com/products/airmega-400" target="_blank" rel="noopener noreferrer">page</a> prints 328, with no unit and no certified record behind it,
-				and nothing read explains the difference. The size, the air outlet on top, and the perforated side covers over the filters, which the model takes as the inlets,
-				are from Coway’s
+				and nothing read explains the difference. The size, the air outlet on top, and the two perforated covers over the filters, which the model takes as the
+				inlets, are from Coway’s
 				<a href="https://original.accentuate.io/4791712645255/1590201445072/Coway-Airmega-300-400-Series-Manual.pdf" target="_blank" rel="noopener noreferrer"
 					>user manual for the Airmega 300 and 400 series</a
-				>.
+				>. The photos on Coway’s page show one cover on the face with the logo, so the model puts them at the front and the back.
 			</li>
 		</ul>
 		<p class="scale-note">

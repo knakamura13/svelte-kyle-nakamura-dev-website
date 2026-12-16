@@ -14,11 +14,14 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, HERE)
 import kit  # noqa: E402
 import levoit  # noqa: E402
+import airking  # noqa: E402
+import coway  # noqa: E402
 from mathutils import Vector  # noqa: E402
 
 ARGS = sys.argv[sys.argv.index("--") + 1 :]
 PREVIEW = ARGS[0]
-WANT = [a for a in ARGS[1:] if a != "nopreview"] or list(levoit.MODELS)
+MODELS = {**levoit.MODELS, **coway.MODELS, **airking.MODELS}
+WANT = [a for a in ARGS[1:] if a != "nopreview"] or list(MODELS)
 REPO = os.path.dirname(os.path.dirname(HERE))
 OUT = os.path.join(REPO, "static", "airflow", "models", "devices")
 kit.HERE = HERE
@@ -86,7 +89,7 @@ def preview(root, name):
 stats = {}
 for name in WANT:
     bpy.ops.wm.read_factory_settings(use_empty=True)
-    root = levoit.MODELS[name]()
+    root = MODELS[name]()
     stats[name] = kit.export(root, os.path.join(OUT, f"{name}.glb"))
     print("BUILT", name, stats[name])
     if "nopreview" not in ARGS:

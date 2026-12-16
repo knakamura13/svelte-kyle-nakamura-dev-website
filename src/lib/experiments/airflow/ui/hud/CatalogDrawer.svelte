@@ -28,7 +28,7 @@
 	let pictures: Map<string, string> = $state(new Map());
 	onMount(() => {
 		let cancelled = false;
-		// Every picture at once, a purifier whose 3D model is still on its way as its stand-in; each such picture is drawn again when its
+		// Every picture at once, a device whose 3D model is still on its way as its stand-in; each such picture is drawn again when its
 		// model arrives (or fails), so a slow download holds back no other card. Models that land in the same frame share one redraw.
 		let queued = false;
 		const draw = async () => {
@@ -44,7 +44,7 @@
 				});
 			};
 			for (const model of experience.models)
-				if (model.kind === 'air-purifier' && model.look) void loadDeviceLook(model.look).then(redraw);
+				if (model.look) void loadDeviceLook(model.look).then(redraw);
 		};
 		const idle = 'requestIdleCallback' in window ? requestIdleCallback(() => void draw(), { timeout: 600 }) : setTimeout(() => void draw(), 60);
 		return () => {

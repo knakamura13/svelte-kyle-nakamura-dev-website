@@ -1,5 +1,6 @@
 import { getContext, setContext } from 'svelte';
 import { Experience, setExperience, type EngineLoader } from '../engine/experience.svelte';
+import { tiltLimits } from './devices/model';
 import { newDevice } from './devices/placement';
 import { deviceAt, placeAt } from './devices/surfaces';
 import type { DeviceModel } from './devices/types';
@@ -321,11 +322,12 @@ export class AirflowExperience extends Experience {
 		this.wake();
 	}
 
-	/** Aims a device up (positive) or down, degrees, within the limits, and says so once the visitor stops (not for a slider: see `turnDevice`). */
+	/** Aims a device up (positive) or down, degrees, within its model's limits (`tiltLimits`), and says so once the visitor stops (not for a slider: see `turnDevice`). */
 	aimDevice(id: string, tilt: number, say = true) {
 		const device = this.setup.devices.find((d) => d.id === id);
 		if (!device) return;
-		device.tilt = Math.max(LIMITS.tilt.min, Math.min(LIMITS.tilt.max, Math.round(tilt)));
+		const { min, max } = tiltLimits(this.modelOf(device));
+		device.tilt = Math.max(min, Math.min(max, Math.round(tilt)));
 		this.scenario = null;
 		if (say) this.announce(`${this.nameOf(device)} aimed ${device.tilt === 0 ? 'level' : `${Math.abs(device.tilt)} degrees ${device.tilt > 0 ? 'up' : 'down'}`}.`);
 		this.wake();
@@ -594,7 +596,12 @@ export class AirflowExperience extends Experience {
 	/** Starts from a setup a share link carried: a fresh run of it, with the view and the clock left as the visitor has them. */
 	adoptSetup(setup: Setup) {
 		this.setup = clone(setup);
-		this.starting = clone(setup);
+		// A link keeps any aim within LIMITS. One its fan's head cannot reach, such as a pedestal fan's from before its limits, stops at the nearest it can.
+		for (const device of this.setup.devices) {
+			const { min, max } = tiltLimits(this.modelOf(device));
+			device.tilt = Math.max(min, Math.min(max, device.tilt));
+		}
+		this.starting = clone(this.setup);
 		this.startingScenario = null;
 		this.startingSmoke = 0;
 		this.probes = [];

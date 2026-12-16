@@ -8,7 +8,7 @@ import { CFM, type DeviceModel, type FanModel, type PurifierModel } from './type
  * top-speed figure is left out. The readings, and what could not be confirmed, are in
  * docs/research/airflow/devices-and-particulates.md under "Device ratings".
  *
- * Three air purifiers are listed, one of each size. Makers and certification listings publish a purifier's clean air delivery
+ * Twelve air purifiers are listed, at least one of each size. Makers and certification listings publish a purifier's clean air delivery
  * rate (CADR) for the highest speed only, so each model's CADR at Sleep, Low and Medium is DERIVED, not published: the top
  * speed's figure times the power mark of that speed (0.25, 0.5 and 0.75: `PURIFIER_MARKS`), which takes CADR as proportional to
  * fan speed. Real units will differ, and each purifier's `source` says what was read, what was derived and what was estimated.
@@ -26,12 +26,16 @@ const airKing9723: FanModel = {
 	body: { width: 21.38 * IN, depth: 6.38 * IN, height: 22.5 * IN },
 	diameter: 20 * IN,
 	flow: { low: 1463 * CFM, medium: 1900 * CFM, high: 2163 * CFM },
+	look: 'air-king-9723',
 	source: 'Air King 9723 20" Commercial Grade Box Fan, spec sheet "Updated 3-23", https://www.airkinglimited.com/wp-content/uploads/2020/09/9723spec1.pdf (read 2026-10-09)'
 };
 
 /**
  * Air King 9119, 18" Oscillating Pedestal Fan. The sheet gives the fan's overall height, "Telescoping from 37" to
- * 53.75"". The head's centre is taken as half the head's 20.25" width below that (derived, not published).
+ * 53.75"", and its base's diameter, 20.25". The head's centre is taken as half of 20.25" below the top, about the grille's
+ * radius (the 3D model's grille is 19.4" across): derived, not published. No source gives how far the head tilts or where it
+ * pivots. The blades are taken as 13 cm in front of the pivot, and the aim stops where the 3D model's head would meet its pole
+ * or its neck, rounded in to 5 degrees: `tests/solver/deviceLooks.spec.ts` finds -19 and 41.
  */
 const airKing9119: FanModel = {
 	id: 'air-king-9119',
@@ -42,10 +46,16 @@ const airKing9119: FanModel = {
 	flow: { low: 1380 * CFM, medium: 1680 * CFM, high: 1950 * CFM },
 	heightRange: [(37 - 20.25 / 2) * IN, (53.75 - 20.25 / 2) * IN],
 	maxSweep: 90,
+	rotorAhead: 0.13,
+	tiltRange: [-15, 35],
+	look: 'air-king-9119',
 	source: 'Air King 9119 18" Oscillating Pedestal Fan, spec sheet "Updated 3-23", https://www.airkinglimited.com/wp-content/uploads/2020/09/9119Spec1.pdf (read 2026-10-09)'
 };
 
-/** Air King 9126, 16" Oscillating Pedestal Fan: overall height "Telescoping from 36" to 52"", head centre derived as for the 9119. */
+/**
+ * Air King 9126, 16" Oscillating Pedestal Fan: overall height "Telescoping from 36" to 52"", base 18" across, head centre derived as
+ * for the 9119. The blades are taken as 12 cm in front of the pivot, and the aim stops as for the 9119: the test finds -19 and 49.
+ */
 const airKing9126: FanModel = {
 	id: 'air-king-9126',
 	name: 'Air King 9126 16″ pedestal fan',
@@ -55,6 +65,9 @@ const airKing9126: FanModel = {
 	flow: { low: 1220 * CFM, medium: 1420 * CFM, high: 1580 * CFM },
 	heightRange: [(36 - 18 / 2) * IN, (52 - 18 / 2) * IN],
 	maxSweep: 90,
+	rotorAhead: 0.12,
+	tiltRange: [-15, 45],
+	look: 'air-king-9126',
 	source: 'Air King 9126 16" Oscillating Pedestal Fan, spec sheet "Updated 3-23", https://www.airkinglimited.com/wp-content/uploads/2020/09/9126Spec1.pdf (read 2026-10-09)'
 };
 
@@ -70,6 +83,7 @@ const airKing9155: FanModel = {
 	body: { width: 26.5 * IN, depth: 8.25 * IN, height: 22 * IN },
 	diameter: 16 * IN,
 	flow: { low: 1360 * CFM, medium: 1700 * CFM, high: 2470 * CFM },
+	look: 'air-king-9155',
 	source: 'Air King 9155 16" Window Fan, spec sheet "Updated 3-23", https://www.airkinglimited.com/wp-content/uploads/2020/09/9155Spec1.pdf (read 2026-10-09)'
 };
 
@@ -295,10 +309,11 @@ const levoitEverestAir: PurifierModel = {
 
 /**
  * Coway Airmega Mighty AP-1512HH, the medium one. Smoke CADR 233 cfm at the highest speed, as the maker's page and the AHAM
- * directory (2016 and 2018 editions) print it. "16.8 x 18.3 x 9.6 in (W x H x D)", manual p. 1. The slotted outlet grille is
- * along the top at the back (manual p. 7); no manual says where the main inlet is, and the filters sit as flat panels behind the
- * front cover, so air is taken to enter at the front. Opening sizes are not published: the inlet is taken as the lower three
- * quarters of the body's height, and the outlet as a slot about 11.5 in by 2 in (an equivalent round outlet 0.14 m across).
+ * directory (2016 and 2018 editions) print it. "16.8 x 18.3 x 9.6 in (W x H x D)", manual p. 1. The louvred outlet is in the top
+ * behind the control strip (manual pp. 7 and 8). No manual says where the air goes in: the filters stand behind the front cover,
+ * and the manual's drawing (p. 8) shows a dark slot down the front end of the side, beside the cover, and a gap under it, so the
+ * inlets are a slot on each side and that gap. Their sizes and the outlet's are estimates off that drawing (`scripts/airflow-devices/coway.py`); the outlet's open
+ * share is measured off the 3D model.
  */
 const cowayMighty: PurifierModel = {
 	id: 'coway-ap-1512hh',
@@ -307,19 +322,27 @@ const cowayMighty: PurifierModel = {
 	size: 'medium',
 	body: { width: 16.8 * IN, depth: 9.6 * IN, height: 18.3 * IN },
 	cadr: fromTopSpeed(233 * CFM),
-	outline: { shape: 'box', corner: 0.05 },
-	inlets: [{ shape: 'band', from: 0.03, to: 0.34 }],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0, outer: 0.07 }],
+	outline: { shape: 'box', corner: 0.03 },
+	inlets: [
+		{ shape: 'panel', face: 'right', across: 0.0795, width: 0.025, from: 0.05, to: 0.38 },
+		{ shape: 'panel', face: 'left', across: -0.0795, width: 0.025, from: 0.05, to: 0.38 },
+		{ shape: 'panel', face: 'front', across: 0, width: 0.3467, from: 0.024, to: 0.034 }
+	],
+	outlets: [{ shape: 'slot', x: 0, z: 0.03, width: 0.33, depth: 0.09, open: 0.82 }],
+	look: 'coway-ap-1512hh',
 	source:
-		'Coway Airmega Mighty AP-1512HH, https://cowaymega.com/products/mighty-air-purifier-ap-1512hh and owner\'s manual https://cdn.shopify.com/s/files/1/0351/1864/5383/files/9240281_AP-1512HH__Manual_US__25.11.13.pdf (read 2026-10-14): smoke CADR 233 cfm at the highest speed (the AHAM directory prints the same, no unit on the maker\'s page), size 16.8 x 18.3 x 9.6 in W x H x D (manual p. 1), outlet grille on the top at the back (p. 7). Derived, not published: CADR at the lower speeds is the top figure times the speed\'s power mark. Not published and estimated: where the inlet is (taken as the front, over the lower three quarters of the body) and the size of both openings.'
+		'Coway Airmega Mighty AP-1512HH, https://cowaymega.com/products/mighty-air-purifier-ap-1512hh and owner\'s manual https://cdn.shopify.com/s/files/1/0351/1864/5383/files/9240281_AP-1512HH__Manual_US__25.11.13.pdf (read 2026-10-14): smoke CADR 233 cfm at the highest speed (the AHAM directory prints the same, no unit on the maker\'s page), size 16.8 x 18.3 x 9.6 in W x H x D (manual p. 1), the louvred outlet in the top behind the control strip (pp. 7 and 8). Derived, not published: CADR at the lower speeds is the top figure times the speed\'s power mark. Not published and estimated: where the air goes in (taken as a slot down the front end of each side, beside the front cover, and the gap under the cover, which the drawing on p. 8 shows), and the sizes of the inlets and the outlet. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its louvres leave open.'
 };
 
 /**
  * Coway Airmega 400, the large one. Smoke CADR 376 cfm at the highest speed, from the ENERGY STAR certified-product data
  * (AP-2015F, certified through an EPA-recognized body); Coway's own page prints 328 with no unit and no certified record
  * carries it, and the difference is not explained anywhere. "22.8 x 14.8 x 14.8 in" (manual p. 26). The round louvred outlet
- * grille fills most of the top (manual p. 9); air enters through the perforated side covers over each filter set (pp. 9 and 14).
- * Opening sizes are not published: the outlet is taken as a round grille 12 in across, the inlet as the side faces above the legs.
+ * grille fills most of the top (manual p. 9). Air enters through the two perforated covers over the filter sets (pp. 9 and 14,
+ * which call them the left and right covers). The maker's photo shows that the face with the logo and the air-quality ring is
+ * one of them, so here they are the front and the back, and the faces between them, with the handles, are solid. Opening sizes
+ * are not published: the hole fields are measured off the photo, the outlet is taken as a round grille 12 in across, and its
+ * open share is measured off the 3D model.
  */
 const cowayAirmega400: PurifierModel = {
 	id: 'coway-airmega-400',
@@ -328,11 +351,15 @@ const cowayAirmega400: PurifierModel = {
 	size: 'large',
 	body: { width: 14.8 * IN, depth: 14.8 * IN, height: 22.8 * IN },
 	cadr: fromTopSpeed(376 * CFM),
-	outline: { shape: 'box', corner: 0.05 },
-	inlets: [{ shape: 'band', from: 0.08, to: 0.52 }],
-	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0, outer: 6 * IN }],
+	outline: { shape: 'box', corner: 0.015 },
+	inlets: [
+		{ shape: 'panel', face: 'front', across: 0, width: 0.34, from: 0.125, to: 0.455 },
+		{ shape: 'panel', face: 'back', across: 0, width: 0.34, from: 0.125, to: 0.455 }
+	],
+	outlets: [{ shape: 'ring', x: 0, z: 0, inner: 0, outer: 6 * IN, open: 0.85 }],
+	look: 'coway-airmega-400',
 	source:
-		"Coway Airmega 400 (AP-2015F): smoke CADR 376 cfm at the highest speed, ENERGY STAR certified-product data, https://data.energystar.gov/resource/gaa3-swy6.json?pd_id=4512742 (read 2026-10-14; Coway's page https://cowaymega.com/products/airmega-400 prints 328, no unit, with no certified record behind it); size 22.8 x 14.8 x 14.8 in H x W x D (owner's manual https://original.accentuate.io/4791712645255/1590201445072/Coway-Airmega-300-400-Series-Manual.pdf p. 26); outlet grille on top and perforated side covers (pp. 9 and 14). Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Not published and estimated: the sizes of the inlet and outlet."
+		"Coway Airmega 400 (AP-2015F): smoke CADR 376 cfm at the highest speed, ENERGY STAR certified-product data, https://data.energystar.gov/resource/gaa3-swy6.json?pd_id=4512742 (read 2026-10-14; Coway's page https://cowaymega.com/products/airmega-400 prints 328, no unit, with no certified record behind it); size 22.8 x 14.8 x 14.8 in H x W x D (owner's manual https://original.accentuate.io/4791712645255/1590201445072/Coway-Airmega-300-400-Series-Manual.pdf p. 26); outlet grille on top and two perforated covers, one over each filter set, which the manual calls left and right (pp. 9 and 14); the maker's product photos (https://cowaymega.com/products/airmega-400 and its fact sheet 'Airmega 400 & 400S') show the face with the logo and the air-quality ring perforated, so the covers are taken as the front and the back. Derived, not published: CADR at Sleep, Low and Medium is the top figure times 0.25, 0.5 and 0.75. Estimated: the hole fields' size and place, measured off that photo at the printed height, and the outlet's size. Measured off the model (tests/solver/deviceLooks.spec.ts): the share of the outlet its louvres leave open."
 };
 
 export const PURIFIER_MODELS: readonly PurifierModel[] = [

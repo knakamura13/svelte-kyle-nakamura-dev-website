@@ -1,7 +1,7 @@
 import { BoxGeometry, ConeGeometry, DoubleSide, Group, Mesh, MeshBasicMaterial, Plane, Raycaster, RingGeometry, SphereGeometry, Vector2, Vector3, type Object3D, type PerspectiveCamera } from 'three';
 import type { DeviceModel } from '../devices/types';
-import { headPosition } from '../devices/model';
-import { LIMITS, type DeviceState } from '../state';
+import { headPosition, tiltLimits } from '../devices/model';
+import type { DeviceState } from '../state';
 import { AIM_SNAP, TURN_SNAP, snapAngle, tiltFromPointer, yawFromPointer, type Point3 } from './deviceMath';
 import { DeviceMeshes } from './deviceMeshes';
 import { pointOnSurface } from './pick';
@@ -224,7 +224,8 @@ export class DeviceEditor {
 		} else if (grab.part === 'tilt' && model) {
 			const head = headPosition(model, device);
 			const tilt = tiltFromPointer({ x: head[0], y: head[1], z: head[2] } as Point3, device.yaw, this.radius, { origin: ray.origin, direction: ray.direction });
-			this.host.aim(grab.id, Math.max(LIMITS.tilt.min, Math.min(LIMITS.tilt.max, snapAngle(tilt, AIM_SNAP, free))));
+			const { min, max } = tiltLimits(model);
+			this.host.aim(grab.id, Math.max(min, Math.min(max, snapAngle(tilt, AIM_SNAP, free))));
 		}
 	}
 

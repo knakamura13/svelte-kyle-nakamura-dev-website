@@ -18,6 +18,8 @@ interface ModelBase {
 	body: { width: number; depth: number; height: number };
 	/** Where the numbers come from: a URL or document, shown in the Sources. */
 	source: string;
+	/** The 3D model drawn for it, under `static/airflow/models/devices/` without the extension (`scene/deviceLooks.ts`); a stand-in is drawn without one. */
+	look?: string;
 }
 
 export interface FanModel extends ModelBase {
@@ -29,6 +31,10 @@ export interface FanModel extends ModelBase {
 	/** Pedestal fans: height range of the head above the floor, m; and the widest sweep the oscillation mechanism allows, degrees. */
 	heightRange?: [number, number];
 	maxSweep?: number;
+	/** Pedestal fans: how far in front of the point the head turns about the blades turn, m. The air leaves there (`rotorPosition`). */
+	rotorAhead?: number;
+	/** Pedestal fans: the lowest and the highest aim, degrees (negative is down). Beyond them the head would meet its pole or its neck (`tiltLimits`). */
+	tiltRange?: [number, number];
 	/** Window fans: pressure the fan can push against with no flow, Pa. */
 	shutoff?: number;
 }
@@ -74,8 +80,6 @@ export interface PurifierModel extends ModelBase {
 	/** Where the real unit takes air in, and where the clean air leaves. The solver draws and blows through exactly these (`devices/solver.ts`). */
 	inlets: Opening[];
 	outlets: Outlet[];
-	/** The 3D model drawn for it, under `static/airflow/models/devices/` without the extension; a stand-in is drawn without one. */
-	look?: string;
 }
 
 export type DeviceModel = FanModel | PurifierModel;

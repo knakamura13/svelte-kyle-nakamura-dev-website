@@ -1,8 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 import { worldShot } from './dock';
+import { FAN_MODELS } from '../src/lib/experiments/airflow/devices/catalog';
+import { tiltLimits } from '../src/lib/experiments/airflow/devices/model';
+import { newDevice } from '../src/lib/experiments/airflow/devices/placement';
 import { planById } from '../src/lib/experiments/airflow/homes/plans';
 import { setupToHash } from '../src/lib/experiments/airflow/link';
-import { blankSetup } from '../src/lib/experiments/airflow/state';
+import { LIMITS, blankSetup } from '../src/lib/experiments/airflow/state';
 
 // Software WebGL (the headless CI browsers) takes tens of seconds to show a cold world, so each test here gets 90 s, and the wait for
 // the world to be shown gets 60 s.
@@ -258,5 +261,35 @@ test.describe('the airflow page', () => {
 		// A link that cannot be read leaves things as they are.
 		await page.evaluate(() => (location.hash = '1.not-a-real-link'));
 		await expect(page.locator('.airflow-figure figcaption')).toContainText(studio.name);
+	});
+
+	test('a pedestal fan aims only as far as its head can turn: a link that aims it lower comes in at its lowest aim, and its Aim slider spans its own range', async ({ page }) => {
+		const studio = planById('studio')!;
+		for (const model of FAN_MODELS.filter((m) => m.kind === 'pedestal-fan')) {
+			const made = newDevice(studio, model, []);
+			if (!('device' in made)) throw new Error(made.reason);
+			const { min, max } = tiltLimits(model);
+			expect(min, `${model.name} stops short of the page's lowest aim`).toBeGreaterThan(LIMITS.tilt.min);
+			const setup = { ...blankSetup('studio'), devices: [{ ...made.device, tilt: LIMITS.tilt.min }] };
+			// A new hash on the same page would not reload it, and the Inspector would stay open from the last fan.
+			await page.goto('about:blank');
+			await page.goto(`/experiments/airflow${setupToHash(setup)}`);
+			await expect(page.locator('.airflow-figure figcaption')).toContainText(studio.name, { timeout: 15_000 });
+			await page.locator('[aria-controls="hud-inspector"]').click();
+			await page.locator('#hud-inspector [data-target="device:d1"]').click();
+			const aim = page.locator('#hud-inspector').getByRole('slider', { name: 'Aim' });
+			// The words come from the fan's own aim: a range input would show its min for any value below it.
+			const lowest = `${Math.abs(min)}° down`;
+			await expect(aim, `${model.name}: the link's aim stops at the lowest`).toHaveAttribute('aria-valuetext', lowest);
+			await expect(aim).toHaveValue(String(min));
+			await expect(aim).toHaveAttribute('min', String(min));
+			await expect(aim).toHaveAttribute('max', String(max));
+			await aim.focus();
+			await page.keyboard.press('ArrowDown');
+			await expect(aim, 'no lower from the keys').toHaveAttribute('aria-valuetext', lowest);
+			await page.keyboard.press('End');
+			await expect(aim, 'and up to its highest').toHaveAttribute('aria-valuetext', `${max}° up`);
+			await expect(aim).toHaveValue(String(max));
+		}
 	});
 });
