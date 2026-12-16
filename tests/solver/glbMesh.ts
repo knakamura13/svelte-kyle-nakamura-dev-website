@@ -95,3 +95,44 @@ export function hits(origin: number[], direction: number[], a: number[], b: numb
 	const t = (e2[0] * q[0] + e2[1] * q[1] + e2[2] * q[2]) / det;
 	return t > 0 && t < reach;
 }
+
+/** A node of a device GLB as it stands in the model: where its origin is, the bounds of its own mesh there, its custom properties and its parent's name. */
+export interface GlbNode {
+	origin: [number, number, number];
+	/** Its own mesh's bounds in the model's frame, or null for a node with no mesh. */
+	bounds: { min: [number, number, number]; max: [number, number, number] } | null;
+	extras: Record<string, unknown>;
+	parent: string | null;
+	/** Whether it carries a rotation or a scale, which a device model's nodes never do: they are only moved. */
+	turned: boolean;
+}
+
+/** Every node of a GLB by name, its origin and mesh bounds in the model's frame (each node's translation added to its parents'). */
+export function glbNodes(file: string): Map<string, GlbNode> {
+	const glb = readFileSync(file);
+	const json = JSON.parse(glb.subarray(20, 20 + glb.readUInt32LE(12)).toString('utf8'));
+	const out = new Map<string, GlbNode>();
+	const visit = (index: number, at: [number, number, number], parent: string | null) => {
+		const node = json.nodes[index];
+		const t = node.translation ?? [0, 0, 0];
+		const origin: [number, number, number] = [at[0] + t[0], at[1] + t[1], at[2] + t[2]];
+		let bounds: GlbNode['bounds'] = null;
+		if (node.mesh !== undefined) {
+			const min: [number, number, number] = [Infinity, Infinity, Infinity];
+			const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+			for (const primitive of json.meshes[node.mesh].primitives) {
+				const accessor = json.accessors[primitive.attributes.POSITION];
+				for (let a = 0; a < 3; a++) {
+					min[a] = Math.min(min[a], accessor.min[a] + origin[a]);
+					max[a] = Math.max(max[a], accessor.max[a] + origin[a]);
+				}
+			}
+			bounds = { min, max };
+		}
+		const turned = (node.rotation && node.rotation.some((q: number, i: number) => Math.abs(q - (i === 3 ? 1 : 0)) > 1e-6)) || (node.scale && node.scale.some((s: number) => Math.abs(s - 1) > 1e-6)) || !!node.matrix;
+		out.set(node.name, { origin, bounds, extras: node.extras ?? {}, parent, turned });
+		for (const child of node.children ?? []) visit(child, origin, node.name);
+	};
+	for (const root of json.scenes[json.scene ?? 0].nodes) visit(root, [0, 0, 0], null);
+	return out;
+}

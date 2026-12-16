@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test';
 import { readFileSync, statSync } from 'node:fs';
-import { PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
+import { DEVICE_MODELS, FAN_MODELS, PURIFIER_MODELS } from '../../src/lib/experiments/airflow/devices/catalog';
 import { outletDirection, samples } from '../../src/lib/experiments/airflow/devices/openings';
-import { glbPart, hits } from './glbMesh';
+import { glbNodes, glbPart, hits, type GlbNode } from './glbMesh';
 import type { Opening, PurifierModel } from '../../src/lib/experiments/airflow/devices/types';
 
 /**
@@ -72,10 +72,8 @@ function openingBounds(model: PurifierModel, opening: Opening) {
 
 const withLooks = PURIFIER_MODELS.filter((model) => model.look);
 
-test('the Levoits have 3D models', () => {
-	const levoits = PURIFIER_MODELS.filter((model) => model.id.startsWith('levoit-'));
-	expect(levoits.length).toBeGreaterThan(0);
-	for (const model of levoits) expect(model.look, model.id).toBe(model.id);
+test('every fan and purifier has a 3D model', () => {
+	for (const model of DEVICE_MODELS) expect(model.look, model.id).toBe(model.id);
 });
 
 for (const model of withLooks) {
@@ -132,7 +130,7 @@ for (const model of withLooks) {
 	});
 }
 
-test.describe('each Levoit outlet is open as much as the catalog says', () => {
+test.describe('each purifier outlet is open as much as the catalog says', () => {
 	for (const model of PURIFIER_MODELS.filter((m) => m.look))
 		test(`${model.name}: seen along its jet, its drawn grille leaves open the share the jet speed is worked from`, async () => {
 			// The jet's speed is the flow over the outlet's open area (`Outlet.open`), so the drawn slats, vanes or blades must leave that
@@ -163,3 +161,85 @@ test.describe('each Levoit outlet is open as much as the catalog says', () => {
 		});
 });
 
+
+/**
+ * A fan's 3D model turns its rotor where the solver blows (`headPosition`, `scene/deviceMeshes.ts`): the blades' tips sweep the
+ * catalog's diameter, round the body's middle for a box or window fan, and round the head's origin for a pedestal fan, whose pole
+ * slides inside its base's tube between the lowest and the highest head the catalog allows.
+ */
+test.describe('each fan model turns its blades where the solver blows', () => {
+	/** The bounds of a set of nodes' meshes together. */
+	const union = (nodes: GlbNode[]) => {
+		const min: [number, number, number] = [Infinity, Infinity, Infinity];
+		const max: [number, number, number] = [-Infinity, -Infinity, -Infinity];
+		for (const node of nodes)
+			if (node.bounds)
+				for (let a = 0; a < 3; a++) {
+					min[a] = Math.min(min[a], node.bounds.min[a]);
+					max[a] = Math.max(max[a], node.bounds.max[a]);
+				}
+		return { min, max };
+	};
+	/** The nodes under `name`, itself included. */
+	const under = (nodes: Map<string, GlbNode>, name: string) => {
+		const out: GlbNode[] = [];
+		for (const [n, node] of nodes) {
+			let p: string | null = n;
+			while (p && p !== name) p = nodes.get(p)!.parent;
+			if (p === name) out.push(node);
+		}
+		return out;
+	};
+
+	for (const model of FAN_MODELS.filter((m) => m.look))
+		test(model.name, async () => {
+			const file = `${ROOT}/${model.look}.glb`;
+			expect(statSync(file).size, 'under 1.5 MB').toBeLessThan(1.5e6);
+			const nodes = glbNodes(file);
+			for (const [name, node] of nodes) expect(node.turned, `${name} is only moved, never turned or scaled`).toBe(false);
+			const blades = nodes.get('fan-blades');
+			expect(blades?.bounds, 'a rotor').toBeTruthy();
+			// Its tips sweep the catalog's diameter, to 5 mm, round its own axis, glTF z.
+			const rotor = await glbPart(file, 'fan-blades');
+			const reach = Math.max(...rotor.positions.map(([x, y]) => Math.hypot(x, y)));
+			expect(Math.abs(reach - model.diameter / 2), `the blades' tips (${reach.toFixed(4)} m from the axis)`).toBeLessThan(5 * MM);
+
+			if (model.kind === 'pedestal-fan') {
+				const [base, pole, head, yoke] = ['fan-base', 'fan-pole', 'fan-head', 'fan-yoke'].map((n) => nodes.get(n));
+				expect(base && pole && head && yoke, 'a base, a pole, a head and its yoke').toBeTruthy();
+				expect(yoke!.parent === 'fan-head' || under(nodes, 'fan-head').includes(yoke!), 'the yoke is part of the head').toBe(true);
+				const drop = head!.extras.pole;
+				expect(typeof drop === 'number' && drop > 0, 'the head says where the pole meets it').toBe(true);
+				// The rotor turns on the head's axis, in front of the point the head turns about.
+				const off = blades!.origin.map((v, a) => v - head!.origin[a]);
+				expect(Math.hypot(off[0], off[1]), 'the rotor on the head’s axis').toBeLessThan(5 * MM);
+				expect(off[2], 'in front of the pivot').toBeLessThan(0);
+				expect(off[2], 'by less than 20 cm').toBeGreaterThan(-0.2);
+				// The base stands on the floor, as wide as the catalog's body.
+				const foot = union(under(nodes, 'fan-base'));
+				expect(foot.min[1], 'on the floor').toBeCloseTo(0, 3);
+				expect(Math.abs(foot.max[0] - foot.min[0] - model.body.width), 'the base as wide as the body').toBeLessThan(5 * MM);
+				// The inner tube slides inside the outer: never out of it at the highest head, never through the floor at the lowest.
+				const tube = union(under(nodes, 'fan-pole'));
+				const length = pole!.origin[1] - tube.min[1];
+				const [low, high] = model.heightRange!;
+				const outerTop = foot.max[1];
+				expect(high - (drop as number) - length, 'the inner tube still 3 cm inside the outer at the highest head').toBeLessThan(outerTop - 0.03);
+				expect(low - (drop as number) - length, 'and above the floor at the lowest').toBeGreaterThan(0.01);
+				// The yoke reaches down to the top of the inner tube.
+				const stem = union(under(nodes, 'fan-yoke'));
+				expect(stem.min[1] - head!.origin[1], 'the yoke reaches the pole').toBeLessThanOrEqual(-(drop as number) + 2 * MM);
+			} else {
+				// The body stands on the floor in the catalog's size, centred, the rotor at its middle.
+				const all = union([...nodes].filter(([n]) => !/cord/.test(n)).map(([, node]) => node));
+				const { width, depth, height } = model.body;
+				expect(all.min[1], 'on the floor').toBeCloseTo(0, 3);
+				expect(Math.abs(all.max[1] - height), 'as tall as the body').toBeLessThan(5 * MM);
+				expect(Math.abs(all.max[0] - all.min[0] - width), 'as wide as the body').toBeLessThan(5 * MM);
+				expect(Math.abs(all.max[2] - all.min[2] - depth), 'as deep as the body').toBeLessThan(5 * MM);
+				for (const a of [0, 2]) expect(Math.abs(all.max[a] + all.min[a]) / 2, `centred on axis ${a}`).toBeLessThan(5 * MM);
+				const want = [0, height / 2, 0];
+				for (let a = 0; a < 3; a++) expect(Math.abs(blades!.origin[a] - want[a]), `the rotor at the body's middle on axis ${'xyz'[a]}`).toBeLessThan(5 * MM);
+			}
+		});
+});

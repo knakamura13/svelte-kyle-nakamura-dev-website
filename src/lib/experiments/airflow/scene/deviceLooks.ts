@@ -2,7 +2,7 @@ import type { Object3D } from 'three';
 import type { DeviceModel } from '../devices/types';
 
 /**
- * The 3D models drawn for devices that have one (`PurifierModel.look`): GLB files under `static/airflow/models/devices/`, built from
+ * The 3D models drawn for devices that have one (`look` on a device model): GLB files under `static/airflow/models/devices/`, built from
  * `scripts/airflow-devices/` (their README says how). A model is fetched the first time a device of it is drawn or the catalog shows it,
  * never before, so a page that places no such device downloads none. Each file is fetched once and kept; the meshes it holds are shared
  * by every device drawn with it (`scene/deviceMeshes.ts` clones the tree, not the geometry), so nothing here is ever disposed.
@@ -10,6 +10,13 @@ import type { DeviceModel } from '../devices/types';
  * A model's frame is the body's (`devices/openings.ts`): metres, y up from the base, its front toward -z, centred on its axis. Its parts
  * named `purifier-inlet-<n>` and `purifier-outlet-<n>` are where the catalog's inlets and outlets are (`tests/solver/deviceLooks.spec.ts`
  * checks them), and `purifier-lamp` is the display that lights while it runs.
+ *
+ * A fan's `fan-blades` is its rotor, which turns about its own z while the fan runs, its front toward -z. A box or window fan's model is
+ * one piece, like a purifier's. A pedestal fan's has three, placed apart by `scene/deviceMeshes.ts` at the height the fan is set to: its
+ * `fan-base`, with the outer tube, stands on the floor; its `fan-pole`, the inner tube, has its origin at its top and slides up and down
+ * inside the outer one to meet the head; and its `fan-head` turns with the fan, its origin the point the solver blows from
+ * (`headPosition`). The head's `fan-yoke`, the stem and arms that hold it, turns with the sweep but not with the tilt, and the inner
+ * tube's top meets it its `pole` extra below the head's origin, m.
  */
 
 const ROOT = '/airflow/models/devices';
@@ -54,9 +61,5 @@ export function loadDeviceLook(name: string): Promise<Object3D | null> {
 
 /** Fetches the models of all of `models` that have one. */
 export async function loadDeviceLooks(models: readonly DeviceModel[]): Promise<void> {
-	await Promise.all(
-		models.map((model) =>
-			model.kind === 'air-purifier' && model.look ? loadDeviceLook(model.look) : null
-		)
-	);
+	await Promise.all(models.map((model) => (model.look ? loadDeviceLook(model.look) : null)));
 }

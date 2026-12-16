@@ -18,6 +18,8 @@ interface ModelBase {
 	body: { width: number; depth: number; height: number };
 	/** Where the numbers come from: a URL or document, shown in the Sources. */
 	source: string;
+	/** The 3D model drawn for it, under `static/airflow/models/devices/` without the extension (`scene/deviceLooks.ts`); a stand-in is drawn without one. */
+	look?: string;
 }
 
 export interface FanModel extends ModelBase {
@@ -74,8 +76,6 @@ export interface PurifierModel extends ModelBase {
 	/** Where the real unit takes air in, and where the clean air leaves. The solver draws and blows through exactly these (`devices/solver.ts`). */
 	inlets: Opening[];
 	outlets: Outlet[];
-	/** The 3D model drawn for it, under `static/airflow/models/devices/` without the extension; a stand-in is drawn without one. */
-	look?: string;
 }
 
 export type DeviceModel = FanModel | PurifierModel;

@@ -17,7 +17,7 @@ import { deviceLookSettled } from '../../scene/deviceLooks';
 const cache = new Map<string, string>();
 
 /** Whether a model's picture will not change: it has no 3D model, or its model has arrived or failed. */
-const final = (model: DeviceModel) => !(model.kind === 'air-purifier' && model.look) || deviceLookSettled(model.look);
+const final = (model: DeviceModel) => !model.look || deviceLookSettled(model.look);
 
 /** Where the camera looks from, as a direction from the device: in front of it (a device faces north, -z), to its left and above. */
 const VIEW = new Vector3(-0.62, 0.48, -1).normalize();
