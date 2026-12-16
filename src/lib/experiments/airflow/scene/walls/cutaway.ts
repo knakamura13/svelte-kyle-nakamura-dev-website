@@ -1,7 +1,7 @@
 /**
  * Which walls stand and which are cut down, as plain numbers, so Node checks the rule. Three modes, as in The Sims: walls up (every
  * wall full height), walls down (every wall a low outline), and cutaway, the default, where the walls that stand between the camera
- * and what it looks at drop to a low cut with a clean cap and the rest stand full height.
+ * and what it looks at drop out of sight, their windows left standing as see-through ghosts, and the rest stand full height.
  *
  * The rule for cutaway is plan geometry. A wall is between the camera and its focus when the wall's line has the camera on one side
  * and the focus on the other, and the line of sight from the camera to the focus crosses that line within the wall's length, give
@@ -15,8 +15,7 @@ export type WallMode = 'up' | 'cutaway' | 'down';
 /** The modes in the order the temporary C key steps through them, from the default. */
 export const WALL_MODES: readonly WallMode[] = ['cutaway', 'up', 'down'];
 
-/** How high a cut wall stands, m, and every wall in walls-down mode. */
-export const CUT_HEIGHT = 0.4;
+/** How high every wall stands in walls-down mode, m. */
 export const DOWN_HEIGHT = 0.14;
 
 /** A wall's centre line in the plan, metres, from (ax, az) to (bx, bz). */
@@ -117,11 +116,12 @@ export function cutWalls(walls: readonly WallLine[], view: CutawayView, previous
 }
 
 /**
- * The height each wall should stand at, m: `ceiling` or the cut. `cut` is what `cutWalls` decided (ignored unless the mode is
- * cutaway).
+ * The height each wall should stand at, m: `ceiling`, walls down's low outline, or 0 for a wall the cutaway cuts, which drops out of
+ * sight while its windows stand whole as ghosts (`WallsView.setGhosts`). `cut` is what `cutWalls` decided (ignored unless the mode
+ * is cutaway).
  */
 export function wallHeights(mode: WallMode, cut: readonly boolean[], ceiling: number): number[] {
-	return cut.map((isCut) => (mode === 'up' ? ceiling : mode === 'down' ? DOWN_HEIGHT : isCut ? CUT_HEIGHT : ceiling));
+	return cut.map((isCut) => (mode === 'up' ? ceiling : mode === 'down' ? DOWN_HEIGHT : isCut ? 0 : ceiling));
 }
 
 /** The next mode for the temporary C key. */

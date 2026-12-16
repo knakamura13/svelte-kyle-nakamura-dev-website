@@ -93,10 +93,10 @@ test('a fan near a wall, pressed high on its body, slides along the wall: the fl
 });
 
 test('in cutaway, a fan standing just past a cut wall slides along it, and a fan dragged over the cut wall follows the pointer', () => {
-	// The cut wall hides a band of floor behind it from this camera, while the fan standing in that band shows above the wall.
+	// The cutaway hides the wall between the camera and the fan, so nothing stands between them.
 	for (const high of [0.3, 0.5]) {
 		const { editor, device, moves, at, walled } = scene(8.15, 0, 'cutaway');
-		expect(walled({ x: 8.15, y: 0, z: 6 }), 'the floor under the fan is hidden').toBe(true);
+		expect(walled({ x: 8.15, y: 0.3, z: 6 }), 'the cut wall does not stand in front of the fan').toBe(false);
 		const press = at(8.15, high, 6);
 		const grab = editor.grabAt(press, null)!;
 		expect(grab).toEqual({ part: 'body', id: 'fan' });

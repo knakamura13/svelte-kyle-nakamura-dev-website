@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { farDistance, homeView, pose } from '../../src/lib/experiments/airflow/scene/camera/sims';
-import { CUT_HEIGHT, DOWN_HEIGHT, corridorFor, cutWalls, nextWallMode, wallHeights, type WallLine } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
+import { DOWN_HEIGHT, corridorFor, cutWalls, nextWallMode, wallHeights, type WallLine } from '../../src/lib/experiments/airflow/scene/walls/cutaway';
 import { wallLines } from '../../src/lib/experiments/airflow/scene/walls/walls';
 import { planById } from '../../src/lib/experiments/airflow/homes/plans';
 import { wallRuns } from '../../src/lib/experiments/airflow/scene/wallPieces';
@@ -18,11 +18,11 @@ const east: WallLine = { ax: 12, az: 0, bx: 12, bz: 8 };
 const middle: WallLine = { ax: 6, az: 0, bx: 6, bz: 8 };
 const BOX = [north, south, west, east, middle];
 
-test('walls up stand every wall full height, walls down drop them all, and C steps through the three', () => {
+test('walls up stand every wall full height, walls down drop them all, cutaway hides the cut ones, and C steps through the three', () => {
 	const cut = [true, false, true, false, false];
 	expect(wallHeights('up', cut, 2.4)).toEqual([2.4, 2.4, 2.4, 2.4, 2.4]);
 	expect(wallHeights('down', cut, 2.4)).toEqual(Array(5).fill(DOWN_HEIGHT));
-	expect(wallHeights('cutaway', cut, 2.4)).toEqual([CUT_HEIGHT, 2.4, CUT_HEIGHT, 2.4, 2.4]);
+	expect(wallHeights('cutaway', cut, 2.4)).toEqual([0, 2.4, 0, 2.4, 2.4]);
 	expect(nextWallMode('cutaway')).toBe('up');
 	expect(nextWallMode('up')).toBe('down');
 	expect(nextWallMode('down')).toBe('cutaway');

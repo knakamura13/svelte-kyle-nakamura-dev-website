@@ -110,6 +110,8 @@ export class Home {
 	 */
 	update(look: CameraLook, mode: WallMode, dt: number, instant: boolean): boolean {
 		this.cut = cutWalls(this.walls.lines, { camera: look.camera, focus: look.focus, corridor: corridorFor(look.zoom), zoom: look.zoom }, this.cut);
+		// A cut wall drops out of sight, and its windows stand whole as ghosts, so every window still shows where it is.
+		this.walls.setGhosts(this.cut.map((isCut) => mode === 'cutaway' && isCut));
 		this.walls.setGoals(wallHeights(mode, this.cut, this.plan.ceiling));
 		return this.walls.update(dt, instant);
 	}

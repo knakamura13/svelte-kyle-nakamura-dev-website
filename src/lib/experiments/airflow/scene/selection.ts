@@ -204,9 +204,16 @@ export function wallDistance(origin: Vec3, direction: Vec3, walls: readonly Box[
 	return nearest;
 }
 
-/** The box a click takes for a door or window as its wall stands now: its whole frame, or what is left of it in a cut wall. */
-export function pickBox(scene: Pick<PickScene, 'plan' | 'cutAt'>, opening: OpeningSpec): Box {
+/** A wall cut this low, m, is hidden (the cutaway's): nothing of a door in it is drawn, so a click does not take one. */
+const HIDDEN_CUT = 0.005;
+
+/**
+ * The box a click takes for a door or window as its wall stands now: its whole frame, what is left of it in a cut wall, or null for a
+ * door in a hidden wall, of which nothing is drawn. A window in a hidden wall stands whole (`WallsView.openingCut` is null for it).
+ */
+export function pickBox(scene: Pick<PickScene, 'plan' | 'cutAt'>, opening: OpeningSpec): Box | null {
 	const cut = scene.cutAt?.(opening.id) ?? null;
+	if (cut !== null && cut < HIDDEN_CUT) return null;
 	return cut === null ? openingBox(scene.plan, opening) : cutOpeningBox(scene.plan, opening, cut);
 }
 
@@ -220,7 +227,11 @@ export function pickTarget(origin: Vec3, direction: Vec3, scene: PickScene, kind
 	const consider = (kind: Target['kind'], id: string, distance: number | null) => {
 		if (distance !== null) hits.push({ kind, id, distance });
 	};
-	if (kinds.includes('opening')) for (const opening of scene.plan.openings) consider('opening', opening.id, rayBox(origin, direction, pickBox(scene, opening)));
+	if (kinds.includes('opening'))
+		for (const opening of scene.plan.openings) {
+			const box = pickBox(scene, opening);
+			if (box) consider('opening', opening.id, rayBox(origin, direction, box));
+		}
 	if (kinds.includes('device'))
 		for (const device of scene.devices) {
 			const model = scene.models.get(device.model);
@@ -297,6 +308,8 @@ export interface SelectionParams {
 	tool: Tool;
 	selection: Target | null;
 	hovered: Target | null;
+	/** Whether the chosen thing's context menu (the card beside it in the view) is open. */
+	menu?: boolean;
 	/** Chooses a thing, or nothing; `menu` opens its context menu. */
 	select(target: Target | null, menu?: boolean): void;
 	/** What is under the pointer now, for the highlight and the cursor. */
@@ -580,8 +593,16 @@ export class Selection {
 		return { x: box.left + ((v.x + 1) / 2) * box.width, y: box.top + ((1 - v.y) / 2) * box.height };
 	}
 
-	/** The screen point a thing's menu hangs from, or null when it is gone or behind the camera. */
+	/** Whether a thing is a door in a wall the cutaway hid: nothing of it is drawn, so it has no outline and no menu. */
+	private hidden(target: Target): boolean {
+		if (target.kind !== 'opening') return false;
+		const cut = this.host.walls?.().cut(target.id) ?? null;
+		return cut !== null && cut < HIDDEN_CUT;
+	}
+
+	/** The screen point a thing's menu hangs from, or null when it is gone, hidden or behind the camera. */
 	anchor(target: Target): { x: number; y: number } | null {
+		if (this.hidden(target)) return null;
 		const at = anchorOf(target, this.scene());
 		return at ? this.project(at) : null;
 	}
@@ -609,9 +630,15 @@ export class Selection {
 		this.resolution.set(Math.max(1, box.width), Math.max(1, box.height));
 		this.drawSills();
 		const { selection, hovered, drag } = this.host.params;
-		this.draw(this.chosen, 'chosen', selection);
+		// A chosen door whose wall the cutaway hid stays chosen (the Inspector still shows it), but its menu beside it in the view closes,
+		// and it has no outline: nothing floats over the bare floor.
+		if (selection && this.host.params.menu && this.hidden(selection)) this.host.params.select(selection, false);
+		// The pointer may rest on a door when its wall drops out of sight: the hover is forgotten, so no label promises a click on it.
+		if (hovered && this.hidden(hovered)) this.host.params.hover(null);
+		const chosen = selection && !this.hidden(selection) ? selection : null;
+		this.draw(this.chosen, 'chosen', chosen);
 		const under = hovered && !(selection && hovered.kind === selection.kind && hovered.id === selection.id) ? hovered : null;
-		this.draw(this.under, 'under', drag ? null : under);
+		this.draw(this.under, 'under', drag || (under && this.hidden(under)) ? null : under);
 		this.ghost.set(drag, this.resolution);
 		// The chosen outline breathes a little, unless the visitor prefers less motion.
 		const material = this.chosen.material as LineMaterial;
