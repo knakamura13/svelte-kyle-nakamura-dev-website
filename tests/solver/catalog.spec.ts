@@ -16,7 +16,7 @@ import type { DeviceModel } from '../../src/lib/experiments/airflow/devices/type
 import { rasterizePlan } from '../../src/lib/experiments/airflow/homes/rasterize';
 import { OPENING_LIMITS, type HomePlan } from '../../src/lib/experiments/airflow/homes/types';
 import { AIR } from '../../src/lib/experiments/airflow/solver/types';
-import type { DeviceState } from '../../src/lib/experiments/airflow/state';
+import { LIMITS, type DeviceState } from '../../src/lib/experiments/airflow/state';
 
 /** Every number anywhere in a model, with the path to it, for the "positive and finite" check. */
 function numbers(value: unknown, path: string): [string, number][] {
@@ -82,9 +82,9 @@ test.describe('the device catalog', () => {
 	});
 
 	test('every number is finite, and every one but an opening’s place and direction is positive', () => {
-		// An opening sits at x and z from the body's axis and blows along a direction, which may be zero or negative.
-		// A band may start at the base, and a ring with no hole is a disc.
-		const placing = /\.(inlets|outlets)\[\d+\]\.(x|z|across|direction\[\d\])$/;
+		// An opening sits at x and z from the body's axis and blows along a direction, which may be zero or negative. A pedestal fan's
+		// aim range goes below level (the next test holds it). A band may start at the base, and a ring with no hole is a disc.
+		const placing = /\.(inlets|outlets)\[\d+\]\.(x|z|across|direction\[\d\])$|\.tiltRange\[0\]$/;
 		const fromNought = /\.(inlets|outlets)\[\d+\]\.(from|inner|arc\[\d\])$/;
 		for (const model of PURIFIER_MODELS)
 			for (const outlet of model.outlets) expect(outlet.open ?? 1, model.id).toBeLessThanOrEqual(1);
@@ -94,6 +94,16 @@ test.describe('the device catalog', () => {
 				if (fromNought.test(path)) expect(value, path).toBeGreaterThanOrEqual(0);
 				else if (!placing.test(path)) expect(value, path).toBeGreaterThan(0);
 			}
+	});
+
+	test('a pedestal fan’s aim range runs from below level to above it, inside the page’s own limits', () => {
+		for (const model of FAN_MODELS.filter((m) => m.kind === 'pedestal-fan')) {
+			const [low, high] = model.tiltRange!;
+			expect(low, `${model.id} aims down`).toBeLessThan(0);
+			expect(high, `${model.id} aims up`).toBeGreaterThan(0);
+			expect(low, model.id).toBeGreaterThanOrEqual(LIMITS.tilt.min);
+			expect(high, model.id).toBeLessThanOrEqual(LIMITS.tilt.max);
+		}
 	});
 
 	test('every model names its source: a URL and the date it was read', () => {
