@@ -13,9 +13,9 @@
 		"preview": "vite preview",
 		"check": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json",
 		"check:watch": "svelte-kit sync && svelte-check --tsconfig ./tsconfig.json --watch",
-		"test:e2e": "playwright test",
-		"test:solver": "playwright test -c playwright.solver.config.ts",
-		"test:gpu": "playwright test -c playwright.gpu.config.ts",
+		"test:e2e": "node scripts/playwright-in-turn.js",
+		"test:solver": "node scripts/playwright-in-turn.js -c playwright.solver.config.ts",
+		"test:gpu": "node scripts/playwright-in-turn.js -c playwright.gpu.config.ts",
 		"test": "yarn test:solver && yarn test:e2e"
 	},
 	"devDependencies": {
