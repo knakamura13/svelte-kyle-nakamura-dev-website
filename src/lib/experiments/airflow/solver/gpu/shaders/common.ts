@@ -18,6 +18,7 @@ import { UNIFORM_STRUCTS } from '../layout';
  *   coef (one per level)        vec4: (cx, cy, cz, rhs). The diagonal is the sum of the six conductances, recomputed
  *                                where it is needed rather than stored: those six values are read anyway.
  *   p (one per level), nut      f32.
+ *   carry                       f32: the particulates' change still too small to store in scal (scalars.ts).
  */
 export interface Binding {
 	name: string;

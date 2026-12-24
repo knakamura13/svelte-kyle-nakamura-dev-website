@@ -63,8 +63,8 @@ export interface Level {
 /** Bytes of device memory a grid needs, for the auto-tuner's memory cap and the Physics panel. */
 export function gpuMemoryEstimate(spec: { nx: number; ny: number; nz: number }) {
 	const size = (spec.nx + 1) * (spec.ny + 1) * (spec.nz + 1);
-	// Four velocity sets (vec4), geometry (vec4), two scalar sets and the source/sink rates (vec2), eddy viscosity and the two start pressures.
-	let bytes = size * (4 * 16 + 16 + 3 * 8 + 3 * 4);
+	// Four velocity sets (vec4), geometry (vec4), two scalar sets and the source/sink rates (vec2), eddy viscosity, the two start pressures and the particulates' carry.
+	let bytes = size * (4 * 16 + 16 + 3 * 8 + 4 * 4);
 	// The pressure levels: each halves every axis (the real ones differ by a cell or two where walls stop a pair, which is far under the estimate's margin).
 	for (let nx = spec.nx, ny = spec.ny, nz = spec.nz; ; nx = Math.ceil(nx / 2), ny = Math.ceil(ny / 2), nz = Math.ceil(nz / 2)) {
 		bytes += (nx + 1) * (ny + 1) * (nz + 1) * 20;
@@ -242,6 +242,8 @@ export class GpuSolver {
 	readonly geo: GpuBuffer;
 	scal: GpuBuffer;
 	scalNext: GpuBuffer;
+	/** Per cell, the part of the particulates' last change too small for f32 to store, for the next substep (shaders/scalars.ts). */
+	readonly carry: GpuBuffer;
 	readonly srcsink: GpuBuffer;
 	readonly nut: GpuBuffer;
 	/** The pressure the previous step started from, and the mean of it and the latest solve (cpu/solver.ts `previousPressure`, `startPressure`). */
@@ -348,6 +350,7 @@ export class GpuSolver {
 		this.geo = this.storage('geo', vecBytes);
 		this.scal = this.storage('scal', 8 * size);
 		this.scalNext = this.storage('scalNext', 8 * size);
+		this.carry = this.storage('carry', 4 * size);
 		this.srcsink = this.storage('srcsink', 8 * size);
 		this.nut = this.storage('nut', 4 * size);
 		this.prevP = this.storage('prevP', 4 * size);
@@ -777,7 +780,18 @@ export class GpuSolver {
 			this.run(
 				pass,
 				'scalars',
-				{ C: this.consts, S: this.step, scal: this.scal, vel: this.vel, geo: this.geo, nut: this.nut, srcsink: this.srcsink, next: this.scalNext, partials: this.scalarPartials },
+				{
+					C: this.consts,
+					S: this.step,
+					scal: this.scal,
+					vel: this.vel,
+					geo: this.geo,
+					nut: this.nut,
+					srcsink: this.srcsink,
+					next: this.scalNext,
+					partials: this.scalarPartials,
+					carry: this.carry
+				},
 				this.cellGroups
 			);
 			if (this.purifierCount)
@@ -1059,8 +1073,14 @@ export class GpuSolver {
 					pair[2 * c] = theta;
 					pair[2 * c + 1] = particulates;
 				}
-		this.device.queue.writeBuffer(this.scal, 0, pair);
+		this.writeScalars(pair);
 		return pair;
+	}
+
+	/** Overwrites both scalars, (θ, particulates) per index, and drops what the old particulates had carried. */
+	writeScalars(pair: Float32Array) {
+		this.device.queue.writeBuffer(this.scal, 0, pair);
+		this.device.queue.writeBuffer(this.carry, 0, new Float32Array(this.grid.size));
 	}
 
 	// ---- Readouts: encoded here, read back by the backend. ----

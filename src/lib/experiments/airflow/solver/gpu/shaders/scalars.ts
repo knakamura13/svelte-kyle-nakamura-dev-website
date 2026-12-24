@@ -8,6 +8,12 @@ import { DECODE, ENTRY, F32, LINEAR, VEC2, VEC4, read, uniform, write, type Kern
  *
  * Each workgroup also writes its share of the particulate tally, in the order of `Tally` (inflow and outflow as
  * fluxes, m³·ppm/s, emitted, removed, deposited), for `tally` to finish.
+ *
+ * The particulates' change in a substep can be a few dozen times the spacing of f32 at the cell's value (in still air a deposit takes
+ * about 3e-6 of it), and calm cells all round the same way, so the rounding built up until the field and the tally disagreed (status
+ * doc, known issue 17). So the change is split into whole units of that spacing, which add exactly, and a rest, which `carry` keeps for
+ * the cell's next substep. The rest is taken from the rounding itself and not from the stored value (`change - (stored - centre)`):
+ * shader compilers may reorder f32 sums as if they were exact, and Metal's turns that into zero.
  */
 export const scalars: KernelSource = {
 	name: 'scalars',
@@ -20,7 +26,8 @@ export const scalars: KernelSource = {
 		read('nut', F32),
 		read('srcsink', VEC2),
 		write('next', VEC2),
-		write('partials', VEC4)
+		write('partials', VEC4),
+		write('carry', F32)
 	],
 	code: `${DECODE}
 var<workgroup> fluxes: array<vec4<f32>, 256>;
@@ -240,9 +247,10 @@ ${ENTRY} {
 				}
 				// \`net\` is what flows out of the cell minus what flows in, so the cell loses it.
 				var result = centre - (S.dtau / volume) * net;
+				var change = carry[c] - (S.dtau / volume) * net.y;
 				let rates = srcsink[c];
 				let added = rates.x * S.dtau;
-				result.y = result.y + added;
+				change = change + added;
 				tally.z = added * volume;
 				// The air a purifier's intake draws in takes its heat (\`returnDrawn\` gives it back at the outlet) and its particulates.
 				let purifier = max(rates.y, 0.0);
@@ -257,14 +265,18 @@ ${ENTRY} {
 				}
 				let rate = purifier + surfaces;
 				if (rate > 0.0) {
-					let after = result.y / (1.0 + rate * S.dtau);
-					// (value − after)·volume as in cpu/scalars.ts, written as after·rate·dτ·volume: the same in exact
-					// arithmetic, but the difference of two nearly equal f32 values lost most of its digits.
-					let lost = after * rate * S.dtau * volume;
-					tally.w = (lost * purifier) / rate;
-					deposited = (lost * surfaces) / rate;
-					result.y = after;
+					// What an implicit sink takes, value − value/(1 + rate·dτ), without the difference of two nearly equal values.
+					let lost = (centre.y + change) * ((rate * S.dtau) / (1.0 + rate * S.dtau));
+					change = change - lost;
+					tally.w = (lost * volume * purifier) / rate;
+					deposited = (lost * volume * surfaces) / rate;
 				}
+				// The spacing of f32 at the larger of the old and the new value; the floor keeps it a normal number.
+				let top = bitcast<f32>(bitcast<u32>(max(abs(centre.y), abs(centre.y + change))) & 0x7f800000u);
+				let unit = max(top, 0x1p-80f) * 0x1p-23f;
+				let whole = round(change / unit) * unit;
+				result.y = centre.y + whole;
+				carry[c] = change - whole;
 				next[c] = result;
 			}
 		}

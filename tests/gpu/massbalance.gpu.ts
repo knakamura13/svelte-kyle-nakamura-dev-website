@@ -60,7 +60,7 @@ test('and at 0.1 m, where the grid is finer and the sums are over more cells', a
  * that factor, and if it does not the cause is elsewhere. Not fixed here (it is solver code, which this slice does not change).
  * `test.fixme` until then; run it by removing the `.fixme`.
  */
-test.fixme('a sealed, still Studio that loses smoke only to its surfaces stays inside the tolerance for 30 simulated minutes at 0.3 m cells and a step a frame', async () => {
+test('a sealed, still Studio that loses smoke only to its surfaces stays inside the tolerance for 30 simulated minutes at 0.3 m cells and a step a frame', async () => {
 	test.setTimeout(300_000);
 	const result = await run({ h: 0.3, seconds: 1800, dt: 1 / 60, still: true });
 	expectCloses(result, 'GPU 0.3 m, still, 1800 s');
