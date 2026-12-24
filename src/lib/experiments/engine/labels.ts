@@ -15,7 +15,8 @@ export interface LabelOptions {
 	/**
 	 * Labels of one group (a Home's Room names) never cover one another or a label that has no group. Each is placed in the order it was
 	 * added: on its own side if it is clear of those already placed, else on the first other side that is, else it is hidden until there is
-	 * room. No group: placed where it is asked, whatever is there.
+	 * room. One that was moved stays where it is until its own side is well clear (`RETURN_GAP`), unless that would hide a label of the
+	 * group. No group: placed where it is asked, whatever is there.
 	 */
 	group?: string;
 }
@@ -28,6 +29,12 @@ export interface LabelBox {
 	top: number;
 	right: number;
 	bottom: number;
+}
+
+/** Where a label of a group goes: the side of its point, and the box it takes there. */
+interface Spot {
+	side: Side;
+	box: LabelBox;
 }
 
 /** The sides a label of a group tries after its own, in this order. */
@@ -157,29 +164,48 @@ export class Label {
 	}
 
 	/**
-	 * Places the label at pixel (x, y) clear of `taken` (the boxes placed before it that it must not cover): on the side it was on last,
-	 * or its own once that is clear by `RETURN_GAP` too, or on the first other side that is clear. Returns the box it took, or null, and
-	 * hides it, when no side is clear.
+	 * Where the label would stand at pixel (x, y) clear of `taken` (the boxes placed before it that it must not cover), or null when no
+	 * side is clear: on its own side, else on the first other side that is clear. With `hold`, a label that was moved prefers the side it
+	 * was on last until its own is clear by `RETURN_GAP` too. Moves nothing.
 	 */
-	placeClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[]): LabelBox | null {
+	findClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[], hold: boolean): Spot | null {
 		this.measure();
-		const moved = this.lastSide !== this.side;
-		for (const side of new Set([this.side, this.lastSide, ...OTHER_SIDES])) {
+		const others = OTHER_SIDES.filter((side) => side !== this.side);
+		const tries: [Side, number][] = [this.side, ...others].map((side) => [side, GROUP_GAP]);
+		if (hold && this.lastSide !== this.side)
+			tries.unshift([this.side, GROUP_GAP + RETURN_GAP], [this.lastSide, GROUP_GAP], ...others.map((side): [Side, number] => [side, GROUP_GAP]));
+		for (const [side, gap] of tries) {
 			const box = this.boxAt(x, y, width, height, side);
-			const gap = moved && side === this.side ? GROUP_GAP + RETURN_GAP : GROUP_GAP;
-			if (taken.some((other) => covers(box, other, gap))) continue;
-			this.lastSide = side;
-			this.reveal();
-			this.measure();
-			this.show(box);
-			return box;
+			if (!taken.some((other) => covers(box, other, gap))) return { side, box };
 		}
-		// Its own side is asked again without the margin before the label is given up.
-		this.lastSide = this.side;
-		if (moved) return this.placeClear(x, y, width, height, taken);
-		this.hide();
 		return null;
 	}
+
+	/** Puts the label where `findClear` found room, or hides it when it found none. */
+	placeAt(spot: Spot | null) {
+		this.lastSide = spot?.side ?? this.side;
+		if (!spot) return this.hide();
+		this.reveal();
+		this.measure();
+		this.show(spot.box);
+	}
+}
+
+/** A label of a group in view, and the pixel its point projects to. */
+interface Member {
+	label: Label;
+	x: number;
+	y: number;
+}
+
+/** A spot for each label of a group, in order, clear of `fixed` and of one another. */
+function arrange(members: readonly Member[], width: number, height: number, fixed: readonly LabelBox[], hold: boolean) {
+	const taken = [...fixed];
+	return members.map(({ label, x, y }) => {
+		const spot = label.findClear(x, y, width, height, taken, hold);
+		if (spot) taken.push(spot.box);
+		return spot;
+	});
 }
 
 const scratch = new Vector3();
@@ -204,31 +230,37 @@ export class LabelLayer {
 
 	/**
 	 * Moves every label to where its point currently projects. Labels without a group take their places first, and the labels of a group
-	 * keep clear of those and of one another. Call after rendering.
+	 * keep clear of those and of one another. A group's moved labels hold their sides only while that hides none that would show if every
+	 * label started from its own side. Call after rendering.
 	 */
 	update(camera: Camera, width: number, height: number) {
 		const fixed: LabelBox[] = [];
-		const groups = new Map<string, LabelBox[]>();
-		for (const grouped of [false, true])
-			for (const label of this.labels) {
-				if ((label.group !== undefined) !== grouped) continue;
-				if (!label.enabled) {
-					label.hide();
-					continue;
-				}
-				scratch.copy(label.position).project(camera);
-				const inView = scratch.z > -1 && scratch.z < 1 && Math.abs(scratch.x) < 1.2 && Math.abs(scratch.y) < 1.2;
-				const x = (scratch.x * 0.5 + 0.5) * width;
-				const y = (-scratch.y * 0.5 + 0.5) * height;
-				if (!inView) label.hide();
-				else if (label.group === undefined) fixed.push(label.place(x, y, width, height));
-				else {
-					let taken = groups.get(label.group);
-					if (!taken) groups.set(label.group, (taken = [...fixed]));
-					const box = label.placeClear(x, y, width, height, taken);
-					if (box) taken.push(box);
-				}
+		const groups = new Map<string, Member[]>();
+		for (const label of this.labels) {
+			if (!label.enabled) {
+				label.hide();
+				continue;
 			}
+			scratch.copy(label.position).project(camera);
+			const inView = scratch.z > -1 && scratch.z < 1 && Math.abs(scratch.x) < 1.2 && Math.abs(scratch.y) < 1.2;
+			const x = (scratch.x * 0.5 + 0.5) * width;
+			const y = (-scratch.y * 0.5 + 0.5) * height;
+			if (!inView) label.hide();
+			else if (label.group === undefined) fixed.push(label.place(x, y, width, height));
+			else {
+				const members = groups.get(label.group);
+				if (members) members.push({ label, x, y });
+				else groups.set(label.group, [{ label, x, y }]);
+			}
+		}
+		for (const members of groups.values()) {
+			let spots = arrange(members, width, height, fixed, true);
+			if (spots.includes(null)) {
+				const fresh = arrange(members, width, height, fixed, false);
+				if (spots.some((spot, i) => !spot && fresh[i])) spots = fresh;
+			}
+			members.forEach(({ label }, i) => label.placeAt(spots[i]));
+		}
 	}
 
 	dispose() {
