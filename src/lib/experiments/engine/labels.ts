@@ -13,9 +13,9 @@ export interface LabelOptions {
 	/** Which side of its point the label sits on. */
 	side?: 'above' | 'below' | 'right' | 'left';
 	/**
-	 * Labels of one group never cover one another (a Home's Room names). Each is placed in the order it was added: on its own side if it
-	 * is clear of those already placed, else on the first other side that is, else it is hidden until there is room. No group: placed
-	 * where it is asked, whatever is there.
+	 * Labels of one group (a Home's Room names) never cover one another or a label that has no group. Each is placed in the order it was
+	 * added: on its own side if it is clear of those already placed, else on the first other side that is, else it is hidden until there is
+	 * room. No group: placed where it is asked, whatever is there.
 	 */
 	group?: string;
 }
@@ -140,16 +140,18 @@ export class Label {
 		this.el.style.transform = `translate(${box.left.toFixed(1)}px, ${box.top.toFixed(1)}px)`;
 	}
 
-	/** Places the label at pixel (x, y) inside a Stage of `width` × `height`, never past its edges. */
-	place(x: number, y: number, width: number, height: number) {
+	/** Places the label at pixel (x, y) inside a Stage of `width` × `height`, never past its edges. Returns the box it took. */
+	place(x: number, y: number, width: number, height: number): LabelBox {
 		this.reveal();
 		this.measure();
-		this.show(this.boxAt(x, y, width, height, this.side));
+		const box = this.boxAt(x, y, width, height, this.side);
+		this.show(box);
+		return box;
 	}
 
 	/**
-	 * Places the label at pixel (x, y) clear of `taken` (the boxes of its group placed before it): on its own side, or on the first other
-	 * side that is clear. Returns the box it took, or null, and hides it, when no side is clear.
+	 * Places the label at pixel (x, y) clear of `taken` (the boxes placed before it that it must not cover): on its own side, or on the
+	 * first other side that is clear. Returns the box it took, or null, and hides it, when no side is clear.
 	 */
 	placeClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[]): LabelBox | null {
 		this.measure();
@@ -186,27 +188,33 @@ export class LabelLayer {
 		if (this.labels.delete(label)) label.el.remove();
 	}
 
-	/** Moves every label to where its point currently projects, the labels of a group clear of one another. Call after rendering. */
+	/**
+	 * Moves every label to where its point currently projects. Labels without a group take their places first, and the labels of a group
+	 * keep clear of those and of one another. Call after rendering.
+	 */
 	update(camera: Camera, width: number, height: number) {
+		const fixed: LabelBox[] = [];
 		const groups = new Map<string, LabelBox[]>();
-		for (const label of this.labels) {
-			if (!label.enabled) {
-				label.hide();
-				continue;
+		for (const grouped of [false, true])
+			for (const label of this.labels) {
+				if ((label.group !== undefined) !== grouped) continue;
+				if (!label.enabled) {
+					label.hide();
+					continue;
+				}
+				scratch.copy(label.position).project(camera);
+				const inView = scratch.z > -1 && scratch.z < 1 && Math.abs(scratch.x) < 1.2 && Math.abs(scratch.y) < 1.2;
+				const x = (scratch.x * 0.5 + 0.5) * width;
+				const y = (-scratch.y * 0.5 + 0.5) * height;
+				if (!inView) label.hide();
+				else if (label.group === undefined) fixed.push(label.place(x, y, width, height));
+				else {
+					let taken = groups.get(label.group);
+					if (!taken) groups.set(label.group, (taken = [...fixed]));
+					const box = label.placeClear(x, y, width, height, taken);
+					if (box) taken.push(box);
+				}
 			}
-			scratch.copy(label.position).project(camera);
-			const inView = scratch.z > -1 && scratch.z < 1 && Math.abs(scratch.x) < 1.2 && Math.abs(scratch.y) < 1.2;
-			const x = (scratch.x * 0.5 + 0.5) * width;
-			const y = (-scratch.y * 0.5 + 0.5) * height;
-			if (!inView) label.hide();
-			else if (label.group === undefined) label.place(x, y, width, height);
-			else {
-				let taken = groups.get(label.group);
-				if (!taken) groups.set(label.group, (taken = []));
-				const box = label.placeClear(x, y, width, height, taken);
-				if (box) taken.push(box);
-			}
-		}
 	}
 
 	dispose() {
