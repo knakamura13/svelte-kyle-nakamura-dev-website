@@ -10,10 +10,11 @@ import { DECODE, ENTRY, F32, LINEAR, VEC2, VEC4, read, uniform, write, type Kern
  * fluxes, m³·ppm/s, emitted, removed, deposited), for `tally` to finish.
  *
  * The particulates' change in a substep can be a few dozen times the spacing of f32 at the cell's value (in still air a deposit takes
- * about 3e-6 of it), and calm cells all round the same way, so the rounding built up until the field and the tally disagreed (status
- * doc, known issue 17). So the change is split into whole units of that spacing, which add exactly, and a rest, which `carry` keeps for
- * the cell's next substep. The rest is taken from the rounding itself and not from the stored value (`change - (stored - centre)`):
- * shader compilers may reorder f32 sums as if they were exact, and Metal's turns that into zero.
+ * 3 to 10 millionths of it), and calm cells all round the same way, so the rounding built up until the field and the tally disagreed
+ * (status doc, known issue 17). So the change is split into whole units of that spacing, which add exactly (except in a substep where the
+ * value grows past a power of two), and a rest, which `carry` keeps for the cell's next substep. The rest is taken from the rounding
+ * itself and not from the stored value (`change - (stored - centre)`): shader compilers may reorder f32 sums as if they were exact, and
+ * Metal's turns that into zero.
  */
 export const scalars: KernelSource = {
 	name: 'scalars',
