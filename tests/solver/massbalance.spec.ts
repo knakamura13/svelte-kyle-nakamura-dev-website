@@ -19,7 +19,7 @@ const CELL = 0.2;
  * (worker.spec.ts). The GPU's is tests/gpu/massbalance.gpu.ts. The run and what is asserted are in massBalanceScenario.ts and
  * massBalanceChecks.ts, and the tolerance is `MASS_BALANCE_TOLERANCE`, which says why it is what it is.
  *
- * Measured on this Mac: worst error 8e-8 (at 0.2 m, in a minute of processor time).
+ * Measured on this Mac: worst error 1.5e-9 (at 0.2 m, in a minute of processor time; 8e-8 before each store carried its rounding on).
  */
 test.describe('the particulate mass balance through World', () => {
 	test.describe.configure({ timeout: 300_000 });
