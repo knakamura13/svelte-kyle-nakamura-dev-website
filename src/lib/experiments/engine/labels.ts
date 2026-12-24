@@ -14,8 +14,10 @@ export interface LabelOptions {
 	side?: 'above' | 'below' | 'right' | 'left';
 	/**
 	 * Labels of one group never cover one another (a Home's Room names). Each is placed in the order it was added: on its own side if it
-	 * is clear of those already placed, else on the first other side that is, else it is hidden until there is room. No group: placed
-	 * where it is asked, whatever is there.
+	 * is clear of those already placed, else on the first other side that is, else it is hidden until there is room. Then the group gives
+	 * way to the labels without a group and to the groups added before it: only a label that one of those covers moves, to a side clear of
+	 * everything, or is hidden, so making room never moves or hides a label that nothing covers. No group: placed where it is asked,
+	 * whatever is there.
 	 */
 	group?: string;
 }
@@ -34,6 +36,8 @@ export interface LabelBox {
 const OTHER_SIDES: Side[] = ['above', 'below', 'right', 'left'];
 /** Labels of a group keep at least this far apart, px. */
 const GROUP_GAP = 2;
+
+const covers = (a: LabelBox, b: LabelBox, gap = 0) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
 
 /** One HTML label, kept over a point in the scene by its LabelLayer. */
 export class Label {
@@ -136,32 +140,33 @@ export class Label {
 		return { left, top, right: left + this.width, bottom: top + this.height };
 	}
 
-	private show(box: LabelBox) {
+	/** Shows the label on `box`, or hides it when there is none. */
+	show(box: LabelBox | null) {
+		if (!box) return this.hide();
+		this.reveal();
+		this.measure();
 		this.el.style.transform = `translate(${box.left.toFixed(1)}px, ${box.top.toFixed(1)}px)`;
 	}
 
-	/** Places the label at pixel (x, y) inside a Stage of `width` × `height`, never past its edges. */
-	place(x: number, y: number, width: number, height: number) {
+	/** Places the label at pixel (x, y) inside a Stage of `width` × `height`, never past its edges. Returns the box it took. */
+	place(x: number, y: number, width: number, height: number): LabelBox {
 		this.reveal();
 		this.measure();
-		this.show(this.boxAt(x, y, width, height, this.side));
+		const box = this.boxAt(x, y, width, height, this.side);
+		this.show(box);
+		return box;
 	}
 
 	/**
-	 * Places the label at pixel (x, y) clear of `taken` (the boxes of its group placed before it): on its own side, or on the first other
-	 * side that is clear. Returns the box it took, or null, and hides it, when no side is clear.
+	 * The box the label would take at pixel (x, y) clear of `taken`: on its own side, or on the first other side that is clear, or null
+	 * when no side is. Moves nothing.
 	 */
-	placeClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[]): LabelBox | null {
+	findClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[]): LabelBox | null {
 		this.measure();
 		for (const side of [this.side, ...OTHER_SIDES.filter((other) => other !== this.side)]) {
 			const box = this.boxAt(x, y, width, height, side);
-			if (taken.some((other) => box.left < other.right + GROUP_GAP && other.left < box.right + GROUP_GAP && box.top < other.bottom + GROUP_GAP && other.top < box.bottom + GROUP_GAP)) continue;
-			this.reveal();
-			this.measure();
-			this.show(box);
-			return box;
+			if (!taken.some((other) => covers(box, other, GROUP_GAP))) return box;
 		}
-		this.hide();
 		return null;
 	}
 }
@@ -186,9 +191,13 @@ export class LabelLayer {
 		if (this.labels.delete(label)) label.el.remove();
 	}
 
-	/** Moves every label to where its point currently projects, the labels of a group clear of one another. Call after rendering. */
+	/**
+	 * Moves every label to where its point currently projects, the labels of a group clear of one another and of what the group gives way
+	 * to (`LabelOptions.group`). Call after rendering.
+	 */
 	update(camera: Camera, width: number, height: number) {
-		const groups = new Map<string, LabelBox[]>();
+		const taken: LabelBox[] = [];
+		const groups = new Map<string, { label: Label; x: number; y: number }[]>();
 		for (const label of this.labels) {
 			if (!label.enabled) {
 				label.hide();
@@ -199,13 +208,27 @@ export class LabelLayer {
 			const x = (scratch.x * 0.5 + 0.5) * width;
 			const y = (-scratch.y * 0.5 + 0.5) * height;
 			if (!inView) label.hide();
-			else if (label.group === undefined) label.place(x, y, width, height);
+			else if (label.group === undefined) taken.push(label.place(x, y, width, height));
 			else {
-				let taken = groups.get(label.group);
-				if (!taken) groups.set(label.group, (taken = []));
-				const box = label.placeClear(x, y, width, height, taken);
-				if (box) taken.push(box);
+				const members = groups.get(label.group);
+				if (members) members.push({ label, x, y });
+				else groups.set(label.group, [{ label, x, y }]);
 			}
+		}
+		for (const members of groups.values()) {
+			// The group on its own first. Those that nothing before it covers stay there, and the rest look for room round them.
+			const own: LabelBox[] = [];
+			const boxes = members.map(({ label, x, y }) => {
+				const box = label.findClear(x, y, width, height, own);
+				if (box) own.push(box);
+				return box && !taken.some((other) => covers(box, other)) ? box : null;
+			});
+			for (const box of boxes) if (box) taken.push(box);
+			members.forEach(({ label, x, y }, i) => {
+				const box = boxes[i] ?? label.findClear(x, y, width, height, taken);
+				if (box && !boxes[i]) taken.push(box);
+				label.show(box);
+			});
 		}
 	}
 
