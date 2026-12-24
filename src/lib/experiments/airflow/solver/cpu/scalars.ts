@@ -134,6 +134,9 @@ function advective(phi: Float32Array, speed: number, cm: number, cp: number, fm:
  * Removal (the air a purifier draws in, deposition on every wall, settling onto floors) is applied implicitly, so a
  * very strong sink in a few cells cannot go unstable. A purifier's outlet adds nothing here: the air it blows out
  * carries what `returnDrawn` gives it, and none of the particulates.
+ *
+ * `next` is stored in 32 bits, and in calm air a cell's change is so small that the rounding adds up over a long run. With `carry`, per
+ * cell, what a store rounded off goes into the cell's next substep, so the field keeps to the `tally` (status doc, known issue 17).
  */
 export function stepScalar(
 	grid: Grid,
@@ -144,7 +147,8 @@ export function stepScalar(
 	phi: Float32Array,
 	next: Float32Array,
 	dtau: number,
-	tally?: Tally
+	tally?: Tally,
+	carry?: Float32Array
 ) {
 	const { nx, ny, nz, sx, sxy, h } = grid;
 	const { u, v, w } = vel;
@@ -280,7 +284,7 @@ export function stepScalar(
 				}
 
 				// `net` is what flows out of the cell minus what flows in, so the cell loses it.
-				let value = centre - inv * net;
+				let value = centre + (carry ? carry[c] : 0) - inv * net;
 				const added = source ? source[c] * dtau : 0;
 				value += added;
 				emitted += added * volume;
@@ -299,6 +303,7 @@ export function stepScalar(
 					value = after;
 				}
 				next[c] = value;
+				if (carry) carry[c] = value - next[c];
 			}
 		}
 

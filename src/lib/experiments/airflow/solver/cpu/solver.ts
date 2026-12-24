@@ -98,6 +98,8 @@ export class CpuSolver {
 	private fanPush = new Float64Array(0);
 	private thetaNext: Float32Array;
 	private cNext: Float32Array;
+	/** Per cell, what the last store of the particulates rounded off (scalars.ts `stepScalar`). Whoever writes `c` over clears it. */
+	readonly carry: Float32Array;
 	private readonly cu: Float32Array;
 	private readonly cv: Float32Array;
 	private readonly cw: Float32Array;
@@ -142,6 +144,7 @@ export class CpuSolver {
 		this.c = array();
 		this.thetaNext = array();
 		this.cNext = array();
+		this.carry = array();
 		this.cu = array();
 		this.cv = array();
 		this.cw = array();
@@ -168,6 +171,7 @@ export class CpuSolver {
 		const { nx, ny, nz, sx, sxy } = this.grid;
 		this.theta.fill(0);
 		this.c.fill(0);
+		this.carry.fill(0);
 		for (let k = 0; k < nz; k++)
 			for (let j = 0; j < ny; j++)
 				for (let i = 0; i < nx; i++) {
@@ -315,7 +319,7 @@ export class CpuSolver {
 			stepScalar(grid, geometry, this.vel, this.heatDiffusivity, heat, this.theta, this.thetaNext, dtau);
 			returnDrawn(this.purifiers, this.thetaNext, dtau);
 			[this.theta, this.thetaNext] = [this.thetaNext, this.theta];
-			stepScalar(grid, geometry, this.vel, this.diffusivity, smoke, this.c, this.cNext, dtau, this.tally);
+			stepScalar(grid, geometry, this.vel, this.diffusivity, smoke, this.c, this.cNext, dtau, this.tally, this.carry);
 			[this.c, this.cNext] = [this.cNext, this.c];
 		}
 	}

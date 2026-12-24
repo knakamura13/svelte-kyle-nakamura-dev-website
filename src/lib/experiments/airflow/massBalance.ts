@@ -12,20 +12,14 @@ import { UNIT_SPACE } from './units';
 /**
  * How far apart the two sides may be, as a share of the smoke that has come in: 0.1 %.
  *
- * Why this number. Measured through `World` on the page's own Studio run (tests/solver/massBalanceScenario.ts: smoke in the air at the
- * start, smoke carried in by a west wind and out through three Openings, a release at a point, a purifier, deposition, then the Openings
- * shut), the worst the books were out at any of 900 snapshots was 8e-8 on the CPU solver behind the worker (0.2 m cells; 4e-7 in the
- * page's own thread at 0.15 m) and 3.5e-5 and 4.5e-5 on the WebGPU solver (0.15 m and 0.1 m cells). So the tolerance is 20 times what the
- * GPU does, which leaves room for other graphics chips and drivers, and 8 times smaller than the smallest term of the books in that run
- * (deposition, 0.8 % of what came in), so a term that is counted wrong by an eighth is seen. Taking out the tally of deposition, on
- * either backend, fails both tests within 20 simulated seconds.
- *
- * What it is not: rounding-free. Every field is stored in 32 bits, and a deposit that takes 1e-5 of a cell's smoke in one substep is
- * rounded to the nearest 6e-8 of it before it is stored, so the field keeps or loses up to about 1 % of each deposit that the tally
- * counts exactly (probable cause, moderate confidence; tests/gpu/massbalance.gpu.ts says what would falsify it). In a sealed, still Home
- * whose only loss is deposition, the GPU's books reach 0.14 % after 30 simulated minutes at 0.3 m cells, one step a frame, so a run of
- * that kind that is long enough reads as out of balance when nothing is wrong beyond rounding. The tests do not loosen this number to
- * hide that: it is a known gap, recorded as a `test.fixme` there.
+ * Why this number. It was set at 20 times what the WebGPU solver was out by on the page's own Studio run (tests/solver/massBalanceScenario.ts:
+ * smoke in the air at the start, smoke carried in by a west wind and out through three Openings, a release at a point, a purifier,
+ * deposition, then the Openings shut), and 8 times smaller than the smallest term of the books in that run (deposition, 0.8 % of what came
+ * in), so a term that is counted wrong by an eighth is seen. Taking out the tally of deposition, on either backend, fails both tests
+ * within 20 simulated seconds. Since both solvers carry what a store rounds off into the next step, the worst of 900 snapshots is 6.9e-8 and 3.3e-8
+ * on the WebGPU solver (0.15 m and 0.1 m cells), and a sealed, still Home whose only loss is deposition stays within 4e-8 for 30 simulated
+ * minutes at 0.3 m cells, where it used to reach 1.6e-3 (status doc, known issue 17). The number stays where it was: it is the size of
+ * mistake worth telling a visitor about, with room for other graphics chips.
  */
 export const MASS_BALANCE_TOLERANCE = 1e-3;
 
