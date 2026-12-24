@@ -86,6 +86,7 @@ export class CpuBackend implements FlowBackend {
 		this.solver.pressure.settleOn(this.solver.vel);
 		this.solver.theta.set(fields.theta);
 		this.solver.c.set(fields.particulates);
+		this.solver.carry.fill(0);
 		// The diagnostics describe the air there is now, as the GPU's (measured at each snapshot) do: a snapshot before the next step reads this air.
 		this.solver.remeasure();
 	}
