@@ -34,6 +34,10 @@ export interface LabelBox {
 const OTHER_SIDES: Side[] = ['above', 'below', 'right', 'left'];
 /** Labels of a group keep at least this far apart, px. */
 const GROUP_GAP = 2;
+/** A label of a group that was moved to another side goes back to its own once that is clear by this much more, px, so that it does not hop to and fro as the camera turns. */
+const RETURN_GAP = 14;
+
+const covers = (a: LabelBox, b: LabelBox, gap: number) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
 
 /** One HTML label, kept over a point in the scene by its LabelLayer. */
 export class Label {
@@ -47,6 +51,8 @@ export class Label {
 	private height = 0;
 	private measured = false;
 	private shown = true;
+	/** The side a label of a group was last placed on. */
+	private lastSide: Side;
 	/** Scenes switch a label off with this; the layer hides it until it is switched back on. */
 	enabled = true;
 	readonly group: string | undefined;
@@ -55,6 +61,7 @@ export class Label {
 		private readonly side: Side,
 		options: LabelOptions
 	) {
+		this.lastSide = side;
 		this.group = options.group;
 		this.el = document.createElement('div');
 		this.el.className = 'stage-label';
@@ -150,19 +157,26 @@ export class Label {
 	}
 
 	/**
-	 * Places the label at pixel (x, y) clear of `taken` (the boxes placed before it that it must not cover): on its own side, or on the
-	 * first other side that is clear. Returns the box it took, or null, and hides it, when no side is clear.
+	 * Places the label at pixel (x, y) clear of `taken` (the boxes placed before it that it must not cover): on the side it was on last,
+	 * or its own once that is clear by `RETURN_GAP` too, or on the first other side that is clear. Returns the box it took, or null, and
+	 * hides it, when no side is clear.
 	 */
 	placeClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[]): LabelBox | null {
 		this.measure();
-		for (const side of [this.side, ...OTHER_SIDES.filter((other) => other !== this.side)]) {
+		const moved = this.lastSide !== this.side;
+		for (const side of new Set([this.side, this.lastSide, ...OTHER_SIDES])) {
 			const box = this.boxAt(x, y, width, height, side);
-			if (taken.some((other) => box.left < other.right + GROUP_GAP && other.left < box.right + GROUP_GAP && box.top < other.bottom + GROUP_GAP && other.top < box.bottom + GROUP_GAP)) continue;
+			const gap = moved && side === this.side ? GROUP_GAP + RETURN_GAP : GROUP_GAP;
+			if (taken.some((other) => covers(box, other, gap))) continue;
+			this.lastSide = side;
 			this.reveal();
 			this.measure();
 			this.show(box);
 			return box;
 		}
+		// Its own side is asked again without the margin before the label is given up.
+		this.lastSide = this.side;
+		if (moved) return this.placeClear(x, y, width, height, taken);
 		this.hide();
 		return null;
 	}

@@ -74,23 +74,30 @@ test.describe('the whole map at 390 by 844', () => {
 	const phone = WIDTHS[0];
 	test.use({ viewport: { width: phone.width, height: phone.height }, locale: 'en-US', reducedMotion: 'reduce', deviceScaleFactor: 2, isMobile: true, hasTouch: true, userAgent: devices['iPhone 13'].userAgent });
 
-	// Toward 82 degrees a probe's label stood on Primary bedroom's name, and toward 212 the W stood on Laundry's with no probe at all.
-	for (const { heading, zoom, pin } of [
-		{ heading: 82, zoom: 0.9, pin: [265, 519] },
-		{ heading: 212, zoom: 0.85, pin: [27, 297] }
-	] as const)
-		test(`the House seen toward ${heading} degrees: a probe's label, the Rooms' names and the compass letters keep clear of one another`, async ({ page }) => {
-			test.setTimeout(120_000);
-			await requireWebGL2(page);
-			await page.goto(`/experiments/airflow?cell=0.3&camera=7.2,4.8,${heading},${zoom},0${setupToHash(blankSetup('house'))}`);
-			await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
-			await expect.poll(async () => (await roomNames(page)).length, { message: 'the Rooms are named' }).toBeGreaterThan(5);
-			const all = () => labelBoxes(page, ['room', 'probe', 'compass']);
-			await expect.poll(async () => overlapping(await all()), { message: 'before a probe is pinned' }).toEqual([]);
+	/** Opens the House on a phone from a view, its names showing. */
+	async function openHouse(page: Page, camera: string) {
+		await requireWebGL2(page);
+		await page.goto(`/experiments/airflow?cell=0.3&camera=${camera}${setupToHash(blankSetup('house'))}`);
+		await expect(view(page)).toHaveAttribute('data-state', 'live', { timeout: 60_000 });
+		await expect.poll(async () => (await roomNames(page)).length, { message: 'the Rooms are named' }).toBeGreaterThan(5);
+	}
+	const all = (page: Page) => labelBoxes(page, ['room', 'probe', 'compass']);
 
-			await page.locator('.rail [data-tool="probe"]').tap();
-			await page.touchscreen.tap(pin[0], pin[1]);
-			await expect.poll(async () => (await labelBoxes(page, ['probe'])).length, { message: 'the probe is labelled' }).toBe(1);
-			await expect.poll(async () => overlapping(await all()), { message: 'with a probe pinned' }).toEqual([]);
-		});
+	test('toward 212 degrees the compass letters keep clear of the Rooms’ names: the W stood on Laundry’s', async ({ page }) => {
+		test.setTimeout(120_000);
+		await openHouse(page, '7.2,4.8,212,0.85,0');
+		await expect.poll(async () => overlapping(await all(page))).toEqual([]);
+	});
+
+	test('a Room’s name makes way for the label of a probe pinned under it', async ({ page }) => {
+		test.setTimeout(120_000);
+		await openHouse(page, '7.2,4.8,82,0.9,0');
+		const stood = (await roomNames(page)).find((label) => label.name === 'Primary bedroom')!;
+		await page.locator('.rail [data-tool="probe"]').tap();
+		await page.touchscreen.tap(265, 519);
+		await expect.poll(async () => (await labelBoxes(page, ['probe'])).length, { message: 'the probe is labelled' }).toBe(1);
+		expect(overlapping([stood, ...(await labelBoxes(page, ['probe']))]), 'the probe’s label stands where the name stood').toHaveLength(1);
+		await expect.poll(async () => overlapping(await all(page))).toEqual([]);
+		expect((await roomNames(page)).map((label) => label.name), 'the name moved, and is still there').toContain('Primary bedroom');
+	});
 });
