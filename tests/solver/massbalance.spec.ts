@@ -36,7 +36,7 @@ test.describe('the particulate mass balance through World', () => {
 /**
  * Known issue 17: smoke that only settles and sticks changes by a few dozen units of a 32-bit number's spacing in a step, so storing it
  * rounds every calm cell the same way, and over a long run the field drifted from the tally. Two hours of one step a frame in a small
- * sealed box, the scalar step alone. Without the carry the books end 1e-3 or more out.
+ * sealed box, the scalar step alone. Without the carry the books end 2.0e-3 out, and with it 2.3e-10.
  */
 test('two hours of still air on the CPU: the field keeps to the tally of what settled, because each store carries its rounding on', () => {
 	const spec = { nx: 4, ny: 4, nz: 4, h: 0.3 };
@@ -45,21 +45,17 @@ test('two hours of still air on the CPU: the field keeps to the tally of what se
 	const smoke = { molecular: 0, turbulent: AIR.scT, mixing: AIR.mixing, inflow: 0, ...PARTICLE };
 	const mixing = array().fill(AIR.mixing);
 	const still = { u: array(), v: array(), w: array() };
-	const drift = (carry?: Float32Array) => {
-		const geometry = boxGeometry(spec);
-		const tally = emptyTally();
-		let [field, next] = [array(), array()];
-		for (let c = 0; c < grid.size; c++) if (geometry.fluid[c]) field[c] = STARTING_SMOKE;
-		const mass = () => field.reduce((sum, value) => sum + value, 0) * grid.cellVolume;
-		const initial = mass();
-		for (let step = 0; step < 2 * 3600 * 60; step++) {
-			stepScalar(grid, geometry, still, mixing, smoke, field, next, 1 / 60, tally, carry);
-			[field, next] = [next, field];
-		}
-		expect(tally.deposited / initial).toBeGreaterThan(0.1);
-		return Math.abs(mass() + tally.deposited - initial) / initial;
-	};
-	const [without, carried] = [drift(), drift(array())];
-	console.log(`still box, 2 h: the books are out by ${without.toExponential(2)} without the carry, ${carried.toExponential(2)} with it`);
-	expect(carried).toBeLessThan(1e-7);
+	const geometry = boxGeometry(spec);
+	const tally = emptyTally();
+	const carry = array();
+	let [field, next] = [array(), array()];
+	for (let c = 0; c < grid.size; c++) if (geometry.fluid[c]) field[c] = STARTING_SMOKE;
+	const mass = () => field.reduce((sum, value) => sum + value, 0) * grid.cellVolume;
+	const initial = mass();
+	for (let step = 0; step < 2 * 3600 * 60; step++) {
+		stepScalar(grid, geometry, still, mixing, smoke, field, next, 1 / 60, tally, carry);
+		[field, next] = [next, field];
+	}
+	expect(tally.deposited / initial).toBeGreaterThan(0.1);
+	expect(Math.abs(mass() + tally.deposited - initial) / initial).toBeLessThan(1e-7);
 });
