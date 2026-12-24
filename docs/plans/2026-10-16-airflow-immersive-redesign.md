@@ -406,7 +406,7 @@ An audit of the page in Chromium (with the GPU), Firefox and WebKit, at 1440, 76
 **Decisions (#63):**
 - The lightest particulates colour: the ramp stays. The haze adds nothing for clean air, so the light end (#fbd7ca) never reads as smoke and is not meant to. At the default sensitivity 12 µg/m³ is a salmon (#f69673) that shows on the walls and the floors, and 35 to 150 µg/m³ are clear oranges (`airflow-checkins/2026-11-04-check-in-4/1280-two-bedroom-smoke.jpg`).
 - The temperature neutral: stays. With no plane, it colours only the streaks of air at the starting temperature, and the haze adds nothing there. It does not glare in `airflow-checkins/2026-11-04-check-in-4/1280-two-bedroom-temperature.jpg`, where the cold air coming in is blue. The phone shots of it are hidden by the smoke puffs of the review setup, so they say nothing yet.
-- The faint near-wall fade on a 1x phone: no longer applies. It was the slice plane's fade, and there is no plane. Streaks run to the walls at 3 CSS px or wider on the low tier.
+- The faint near-wall fade on a 1x phone: no longer applies. It was the fade of the old scene's walls (`dollhouse.ts`), and they are gone. Streaks run to the walls at 3 CSS px or wider on the low tier.
 - A 12 m Home on a portrait phone: the camera frames the whole Home in the part of the screen above a sheet at its peek, under the top bar and the weather pill, with the Home's long side up the screen. The 14.4 m house fills the screen's width and about 45% of its height at 390 by 844. The rest is lawn kept for a sheet. The first visit's opening ends close over the living room instead.
 
 **Parked, 2026-11-04, when the session ended** (merged as 6aef57f; the commits pass `yarn run check`):
