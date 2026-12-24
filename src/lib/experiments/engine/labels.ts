@@ -13,10 +13,9 @@ export interface LabelOptions {
 	/** Which side of its point the label sits on. */
 	side?: 'above' | 'below' | 'right' | 'left';
 	/**
-	 * Labels of one group (a Home's Room names) never cover one another or a label that has no group. Each is placed in the order it was
-	 * added: on its own side if it is clear of those already placed, else on the first other side that is, else it is hidden until there is
-	 * room. One that was moved stays where it is until its own side is well clear (`RETURN_GAP`), unless that would hide a label of the
-	 * group. No group: placed where it is asked, whatever is there.
+	 * Labels of one group never cover one another (a Home's Room names). Each is placed in the order it was added: on its own side if it
+	 * is clear of those already placed, else on the first other side that is, else it is hidden until there is room. No group: placed
+	 * where it is asked, whatever is there.
 	 */
 	group?: string;
 }
@@ -31,20 +30,10 @@ export interface LabelBox {
 	bottom: number;
 }
 
-/** Where a label of a group goes: the side of its point, and the box it takes there. */
-interface Spot {
-	side: Side;
-	box: LabelBox;
-}
-
 /** The sides a label of a group tries after its own, in this order. */
 const OTHER_SIDES: Side[] = ['above', 'below', 'right', 'left'];
 /** Labels of a group keep at least this far apart, px. */
 const GROUP_GAP = 2;
-/** A label of a group that was moved to another side goes back to its own once that is clear by this much more, px, so that it does not hop to and fro as the camera turns. */
-const RETURN_GAP = 14;
-
-const covers = (a: LabelBox, b: LabelBox, gap: number) => a.left < b.right + gap && b.left < a.right + gap && a.top < b.bottom + gap && b.top < a.bottom + gap;
 
 /** One HTML label, kept over a point in the scene by its LabelLayer. */
 export class Label {
@@ -58,8 +47,6 @@ export class Label {
 	private height = 0;
 	private measured = false;
 	private shown = true;
-	/** The side a label of a group was last placed on. */
-	private lastSide: Side;
 	/** Scenes switch a label off with this; the layer hides it until it is switched back on. */
 	enabled = true;
 	readonly group: string | undefined;
@@ -68,7 +55,6 @@ export class Label {
 		private readonly side: Side,
 		options: LabelOptions
 	) {
-		this.lastSide = side;
 		this.group = options.group;
 		this.el = document.createElement('div');
 		this.el.className = 'stage-label';
@@ -154,58 +140,30 @@ export class Label {
 		this.el.style.transform = `translate(${box.left.toFixed(1)}px, ${box.top.toFixed(1)}px)`;
 	}
 
-	/** Places the label at pixel (x, y) inside a Stage of `width` × `height`, never past its edges. Returns the box it took. */
-	place(x: number, y: number, width: number, height: number): LabelBox {
+	/** Places the label at pixel (x, y) inside a Stage of `width` × `height`, never past its edges. */
+	place(x: number, y: number, width: number, height: number) {
 		this.reveal();
 		this.measure();
-		const box = this.boxAt(x, y, width, height, this.side);
-		this.show(box);
-		return box;
+		this.show(this.boxAt(x, y, width, height, this.side));
 	}
 
 	/**
-	 * Where the label would stand at pixel (x, y) clear of `taken` (the boxes placed before it that it must not cover), or null when no
-	 * side is clear: on its own side, else on the first other side that is clear. With `hold`, a label that was moved prefers the side it
-	 * was on last until its own is clear by `RETURN_GAP` too. Moves nothing.
+	 * Places the label at pixel (x, y) clear of `taken` (the boxes of its group placed before it): on its own side, or on the first other
+	 * side that is clear. Returns the box it took, or null, and hides it, when no side is clear.
 	 */
-	findClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[], hold: boolean): Spot | null {
+	placeClear(x: number, y: number, width: number, height: number, taken: readonly LabelBox[]): LabelBox | null {
 		this.measure();
-		const others = OTHER_SIDES.filter((side) => side !== this.side);
-		const tries: [Side, number][] = [this.side, ...others].map((side) => [side, GROUP_GAP]);
-		if (hold && this.lastSide !== this.side)
-			tries.unshift([this.side, GROUP_GAP + RETURN_GAP], [this.lastSide, GROUP_GAP], ...others.map((side): [Side, number] => [side, GROUP_GAP]));
-		for (const [side, gap] of tries) {
+		for (const side of [this.side, ...OTHER_SIDES.filter((other) => other !== this.side)]) {
 			const box = this.boxAt(x, y, width, height, side);
-			if (!taken.some((other) => covers(box, other, gap))) return { side, box };
+			if (taken.some((other) => box.left < other.right + GROUP_GAP && other.left < box.right + GROUP_GAP && box.top < other.bottom + GROUP_GAP && other.top < box.bottom + GROUP_GAP)) continue;
+			this.reveal();
+			this.measure();
+			this.show(box);
+			return box;
 		}
+		this.hide();
 		return null;
 	}
-
-	/** Puts the label where `findClear` found room, or hides it when it found none. */
-	placeAt(spot: Spot | null) {
-		this.lastSide = spot?.side ?? this.side;
-		if (!spot) return this.hide();
-		this.reveal();
-		this.measure();
-		this.show(spot.box);
-	}
-}
-
-/** A label of a group in view, and the pixel its point projects to. */
-interface Member {
-	label: Label;
-	x: number;
-	y: number;
-}
-
-/** A spot for each label of a group, in order, clear of `fixed` and of one another. */
-function arrange(members: readonly Member[], width: number, height: number, fixed: readonly LabelBox[], hold: boolean) {
-	const taken = [...fixed];
-	return members.map(({ label, x, y }) => {
-		const spot = label.findClear(x, y, width, height, taken, hold);
-		if (spot) taken.push(spot.box);
-		return spot;
-	});
 }
 
 const scratch = new Vector3();
@@ -228,14 +186,9 @@ export class LabelLayer {
 		if (this.labels.delete(label)) label.el.remove();
 	}
 
-	/**
-	 * Moves every label to where its point currently projects. Labels without a group take their places first, and the labels of a group
-	 * keep clear of those and of one another. A group's moved labels hold their sides only while that hides none that would show if every
-	 * label started from its own side. Call after rendering.
-	 */
+	/** Moves every label to where its point currently projects, the labels of a group clear of one another. Call after rendering. */
 	update(camera: Camera, width: number, height: number) {
-		const fixed: LabelBox[] = [];
-		const groups = new Map<string, Member[]>();
+		const groups = new Map<string, LabelBox[]>();
 		for (const label of this.labels) {
 			if (!label.enabled) {
 				label.hide();
@@ -246,20 +199,13 @@ export class LabelLayer {
 			const x = (scratch.x * 0.5 + 0.5) * width;
 			const y = (-scratch.y * 0.5 + 0.5) * height;
 			if (!inView) label.hide();
-			else if (label.group === undefined) fixed.push(label.place(x, y, width, height));
+			else if (label.group === undefined) label.place(x, y, width, height);
 			else {
-				const members = groups.get(label.group);
-				if (members) members.push({ label, x, y });
-				else groups.set(label.group, [{ label, x, y }]);
+				let taken = groups.get(label.group);
+				if (!taken) groups.set(label.group, (taken = []));
+				const box = label.placeClear(x, y, width, height, taken);
+				if (box) taken.push(box);
 			}
-		}
-		for (const members of groups.values()) {
-			let spots = arrange(members, width, height, fixed, true);
-			if (spots.includes(null)) {
-				const fresh = arrange(members, width, height, fixed, false);
-				if (spots.some((spot, i) => !spot && fresh[i])) spots = fresh;
-			}
-			members.forEach(({ label }, i) => label.placeAt(spots[i]));
 		}
 	}
 
