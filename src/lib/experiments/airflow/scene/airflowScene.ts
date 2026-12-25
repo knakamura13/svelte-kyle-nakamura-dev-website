@@ -160,7 +160,8 @@ export function createAirflowScene(host: WorldHost, params: AirflowSceneParams, 
 			['W', -COMPASS_OFFSET, plan.depth / 2]
 		];
 		for (const [name, x, z] of letters) {
-			const label = host.labels.add({ name, tone: 'compass', side: 'above' });
+			// Added after the Rooms' names, so a letter gives way to them, as both do to a Probe's label.
+			const label = host.labels.add({ name, tone: 'compass', side: 'above', group: 'compass' });
 			label.position.set(x, 0, z);
 			compass.push(label);
 		}
