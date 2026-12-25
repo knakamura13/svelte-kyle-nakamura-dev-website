@@ -7,8 +7,8 @@ import { requireWebGL2 } from './webgl';
 /**
  * The Rooms' names never cover one another (#63): at a phone's 390 px the house's Bathroom sat half under Primary bathroom. Each Home,
  * opened from a share link on the view it opens on, at four widths: every Room is named, and no two names overlap. A Probe's label and
- * the compass letters stand over the same map: on a phone they cover no name and no name covers them, and making room for one label
- * hides no Room's name that had room (`tests/solver/label-layer.spec.ts` turns every Home all the way round).
+ * the compass letters stand over the same map: on a phone no two of these cover one another, and making room for one name hides no
+ * other that nothing covers (`tests/solver/label-layer.spec.ts` turns every Home all the way round).
  */
 
 const WIDTHS = [
