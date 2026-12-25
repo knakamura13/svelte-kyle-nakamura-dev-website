@@ -131,7 +131,8 @@ for (const plan of plans)
 						else if ((there.left !== name.left || there.top !== name.top) && !(pinned && covers(name, pinned, ROUNDING))) wrong.add(`${name.name} moved ${at}`);
 					}
 					if (!pinned) continue;
-					// The label is narrower while the reading is "1.0 mph". A name may come back where there was no room, but none changes sides.
+					// The label is narrower while the reading is "1.0 mph". One with no clear side may come back until the label widens again (a known
+					// limit: issue 14 in the status doc), but none changes sides.
 					for (const label of map(camera, '1.0 mph')) {
 						const was = shown.find(({ name }) => name === label.name);
 						if (label.name !== 'Probe 1' && was && (was.left !== label.left || was.top !== label.top)) wrong.add(`${label.name} hops as the reading changes ${at}`);

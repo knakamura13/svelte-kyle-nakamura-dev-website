@@ -16,7 +16,7 @@ export interface LabelOptions {
 	 * Labels of one group never cover one another (a Home's Room names). Each is placed in the order it was added: on its own side if it
 	 * is clear of those already placed, else on the first other side that is, else it is hidden until there is room. Then the group gives
 	 * way to the labels without a group and to the groups added before it: a label that one of those covers moves to a side clear of
-	 * everything, or is hidden when there is none. One that is barely touched moves too, but stays when no side is clear, so making room
+	 * everything, the places of the group's hidden labels included, or is hidden when there is none. One that is barely touched moves too, but stays when no side is clear, so making room
 	 * never hides a label of the group that nothing covers. No group: placed where it is asked, whatever is there.
 	 */
 	group?: string;
