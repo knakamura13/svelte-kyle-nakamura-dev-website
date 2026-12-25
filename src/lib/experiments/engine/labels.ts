@@ -238,7 +238,8 @@ export class LabelLayer {
 		}
 		for (const members of groups.values()) {
 			// The group on its own first. Then a label that what came before it touches looks for a side clear of all the others' boxes, and
-			// goes back to its own when there is none and nothing covers it. Sides are chosen by `room` alone, so no reading changes them.
+			// goes back to its own when there is none and nothing covers it. Sides are chosen by `room` alone,
+			// so a reading changes them only when it makes its label wider than it has been.
 			const before = room;
 			const alone: LabelBox[] = [];
 			const own = members.map(({ label, x, y }) => {
